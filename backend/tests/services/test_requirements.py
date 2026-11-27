@@ -17,14 +17,21 @@ from app.services.parsing import Profile, split_blocks
 from app.services.prompts import (
     REQUIREMENT_KINDS,
     REQUIREMENT_VERDICTS,
+    build_atomize_messages,
     build_requirement_judge_messages,
 )
 from app.services.requirements import (
+    AtomDraft,
     Decision,
+    _fallback_atom,
+    _parse_atoms,
     _parse_decisions,
     build_parse_decisions,
+    dedupe_atoms,
     fill_missing,
     judge_blocks,
+    split_atoms,
+    validate_spans,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -359,3 +366,81 @@ def test_real_document_judgement(real_llm) -> None:
         len(selected),
     ):
         assert verdicts[index] == "not_requirement"
+
+
+def test_build_atomize_messages() -> None:
+    """原子化提示词应要求逐字片段。"""
+    messages = build_atomize_messages(
+        {"unit_text": "系统应支持登录。", "context": "章节：3.1"}
+    )
+
+    assert len(messages) == 2
+    assert "逐字" in messages[0]["content"]
+    assert "系统应支持登录" in messages[1]["content"]
+
+
+def test_split_atoms_real_client(real_llm) -> None:
+    """真实客户端应把多断言单元拆成至少 2 条原子。"""
+    unit_text = "系统应支持用户登录。登录失败时应提示错误信息。系统应记录登录日志。"
+    atoms = split_atoms(real_llm, unit_text, "章节：3.1 登录")
+
+    assert 2 <= len(atoms) <= 12
+    assert all(atom.text in unit_text for atom in atoms)
+    assert all(
+        atom.spans and all(span in unit_text for span in atom.spans)
+        for atom in atoms
+    )
+    assert len({atom.text for atom in atoms}) == len(atoms)
+
+
+def test_parse_atoms_filters_paraphrase() -> None:
+    """改写文本必须丢弃，非法 kind 降级为 other。"""
+    unit_text = "系统应支持用户登录。"
+    response = {
+        "atoms": [
+            {
+                "text": "系统应支持用户登录。",
+                "spans": ["系统应支持用户登录。", "不存在的片段"],
+                "kind": "not-a-kind",
+            },
+            {
+                "text": "改写后的句子",
+                "spans": ["改写后的句子"],
+                "kind": "functional",
+            },
+        ]
+    }
+
+    atoms = _parse_atoms(response, unit_text)
+
+    assert len(atoms) == 1
+    assert atoms[0].text == unit_text
+    assert atoms[0].spans == [unit_text]
+    assert atoms[0].kind == "other"
+
+
+def test_validate_spans_and_dedupe() -> None:
+    """span 只保留原文片段；重复原子只留一条。"""
+    unit_text = "系统应支持用户登录。"
+    draft = AtomDraft(
+        text=unit_text,
+        spans=[unit_text, "不存在的片段"],
+        kind="functional",
+    )
+    fallback = AtomDraft(text=unit_text, spans=[], kind="functional")
+    duplicate = AtomDraft(text=unit_text, spans=[unit_text], kind="functional")
+
+    assert validate_spans(draft, unit_text) == [unit_text]
+    assert validate_spans(fallback, unit_text) == [unit_text]
+    assert len(dedupe_atoms([draft, duplicate])) == 1
+
+
+def test_fallback_atom_and_empty_unit(real_llm) -> None:
+    """0 原子兜底应保留整个单元；空单元不调用模型。"""
+    unit_text = "系统应支持用户登录。"
+    atom = _fallback_atom(unit_text)
+
+    assert atom.text == unit_text
+    assert atom.spans == [unit_text]
+    assert atom.note == "0 原子兜底"
+    assert split_atoms(real_llm, "   ", "章节：3.1") == []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -13,6 +14,7 @@ from app.services.llm import LLMClient
 from app.services.prompts import (
     REQUIREMENT_KINDS,
     REQUIREMENT_VERDICTS,
+    build_atomize_messages,
     build_requirement_judge_messages,
 )
 
@@ -203,23 +205,96 @@ class AtomDraft(BaseModel):
     note: str = ""
 
 
+def _fallback_atom(unit_text: str) -> AtomDraft:
+    """模型返回 0 条原子时，把整个单元作为一条兜底原子。"""
+    return AtomDraft(
+        text=unit_text,
+        spans=[unit_text],
+        kind="other",
+        note="0 原子兜底",
+    )
+
+
+def _parse_atoms(response: dict, unit_text: str) -> list[AtomDraft]:
+    """解析并校验模型返回的原子列表。"""
+    items = response.get("atoms")
+    if not isinstance(items, list):
+        return []
+
+    drafts: list[AtomDraft] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+
+        text = str(item.get("text") or "").strip()
+        if not text or text not in unit_text:
+            continue
+
+        raw_spans = item.get("spans")
+            
+        spans = (
+            [str(span).strip() for span in raw_spans if str(span).strip()]
+            if isinstance(raw_spans, list)
+            else []
+        )
+        draft = AtomDraft(
+            text=text,
+            spans=[span for span in spans if span in unit_text],
+            kind=str(item.get("kind") or "other").strip().lower(),
+            note=str(item.get("note") or "").strip(),
+        )
+        if draft.kind not in REQUIREMENT_KINDS:
+            draft.kind = "other"
+        draft.spans = validate_spans(draft, unit_text)
+        drafts.append(draft)
+
+    return drafts
+
+
 def split_atoms(
     client: LLMClient,
     unit_text: str,
     context: str,
 ) -> list[AtomDraft]:
     """把一个需求单元拆成原子断言。"""
-    ...
+    if not unit_text.strip():
+        return []
+
+    messages = build_atomize_messages(
+        {"unit_text": unit_text, "context": context}
+    )
+    response = client.chat_json(
+        messages[0]["content"],
+        messages[1]["content"],
+    )
+    atoms = _parse_atoms(response, unit_text)
+    if not atoms:
+        atoms = [_fallback_atom(unit_text)]
+
+    return dedupe_atoms(atoms)[:12]
 
 
 def validate_spans(draft: AtomDraft, unit_text: str) -> list[str]:
     """只保留能在单元原文中逐字找到的片段。"""
-    ...
+    spans = [span for span in draft.spans if span and span in unit_text]
+    if not spans and draft.text in unit_text:
+        spans = [draft.text]
+    return spans
 
 
 def dedupe_atoms(drafts: list[AtomDraft]) -> list[AtomDraft]:
     """去掉同一单元内的重复原子。"""
-    ...
+    seen: set[str] = set()
+    result: list[AtomDraft] = []
+
+    for draft in drafts:
+        key = re.sub(r"\s+", "", draft.text)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(draft)
+
+    return result
 
 
 @dataclass(slots=True)

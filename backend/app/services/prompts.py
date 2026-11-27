@@ -66,7 +66,32 @@ functional, performance, interface, data, security, constraint, ui, other
 
 def build_atomize_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“把需求单元拆成原子断言”的提示词。"""
-    ...
+    system = """你是软件需求分析员。请把给定的需求单元拆成 1 到 12 条原子断言。
+
+原子断言的定义：
+- 只表达一个可以独立验证的断言；
+- 不要把多个条件、多个动作或多个对象合并成一条；
+- 如果单元本身只有一条断言，就返回一条，不要为了凑数而拆分。
+
+硬性要求：
+1. text 必须是 unit_text 中逐字出现的连续片段，不能改写、不能补全、不能概括。
+2. spans 是支撑该断言的原文片段，也必须逐字出现在 unit_text 中；通常 spans=[text]。
+3. kind 只能取：functional, performance, interface, data, security, constraint, ui, other。
+4. 最多返回 12 条；不要返回空数组。
+5. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"atoms":[{"text":"原文片段","spans":["原文片段"],"kind":"functional","note":"可选说明"}]}"""
+
+    user = "需求单元（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
 
 
 def build_equivalence_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
