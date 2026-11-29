@@ -34,6 +34,7 @@ from app.models import (
     RequirementUnit,
 )
 from app.services.docx_reader import iter_blocks
+from app.services.exporters import render_csv, render_markdown, safe_filename
 from app.services.pipeline import run_pipeline_task
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -587,4 +588,31 @@ def export_analysis(
     session: SessionDep, analysis_id: uuid.UUID, format: str = "md"
 ) -> Response:
     """导出 Markdown 或 CSV 报告。"""
-    ...
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+
+    value = (format or "md").strip().lower()
+    if value not in {"md", "csv"}:
+        raise HTTPException(status_code=400, detail="format 必须是 md 或 csv")
+
+    if value == "csv":
+        content = render_csv(session, analysis_id)
+        filename = f"{safe_filename(analysis.title)}.csv"
+        media_type = "text/csv; charset=utf-8"
+    else:
+        content = render_markdown(session, analysis_id).encode("utf-8")
+        filename = f"{safe_filename(analysis.title)}.md"
+        media_type = "text/markdown; charset=utf-8"
+
+    from urllib.parse import quote
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{quote(filename)}"
+            )
+        },
+    )
