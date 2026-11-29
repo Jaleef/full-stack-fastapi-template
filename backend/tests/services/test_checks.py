@@ -7,18 +7,22 @@ import uuid
 import pytest
 
 from app.domain import DesignKind, Dimension, Heading, Severity
-from app.models import DesignElement, RequirementUnit
+from app.models import AnalysisDocument, DesignElement, RequirementUnit
 from app.services.checks import (
     RULES,
     FindingDraft,
     RuleContext,
     check_caption_mismatch,
+    check_constraints,
+    check_data_tables_missing,
     check_element_code_duplicates,
     check_empty_sections,
     check_missing_fields,
     check_parent_cross,
     check_parent_missing,
+    check_term_drift,
     check_unit_id_duplicates,
+    check_version_refs,
     make_fingerprint,
     register_builtin_rules,
     register_rule,
@@ -277,3 +281,80 @@ def test_caption_mismatch_table_5_61() -> None:
 
     assert len(findings) == 1
     assert "表5-61" in (findings[0].detail or "")
+
+
+def test_version_refs() -> None:
+    """V2.4 与当前 V2.7.3 冲突应命中。"""
+    document = AnalysisDocument(
+        analysis_id=uuid.uuid4(),
+        role="requirements",
+        filename="需求规格说明 V2.7.3.docx",
+        stored_path="requirements.docx",
+        sha256="a" * 64,
+        version_hint="V2.7.3",
+    )
+    unit = _unit("REQ-1")
+    unit.raw_text = "依据 V2.4 版本的接口说明。"
+    context = RuleContext(units=[unit], documents=[document])
+
+    findings = check_version_refs(context)
+
+    assert len(findings) == 1
+    assert "V2.4" in findings[0].title
+    assert "V2.7.3" in findings[0].title
+
+
+def test_constraint_conflict() -> None:
+    """同一约束项不同取值应命中。"""
+    first = DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key="constraint:1",
+        kind=DesignKind.CONSTRAINT.value,
+        name="操作系统",
+        constraints="Linux",
+    )
+    second = DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key="constraint:2",
+        kind=DesignKind.CONSTRAINT.value,
+        name="操作系统",
+        constraints="Windows",
+    )
+
+    findings = check_constraints(RuleContext(elements=[first, second]))
+
+    assert len(findings) == 1
+    assert "Linux" in (findings[0].detail or "")
+    assert "Windows" in (findings[0].detail or "")
+
+
+def test_data_tables_missing() -> None:
+    """需求提到但设计缺失的数据表应命中。"""
+    table = DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key="data_table:登录信息表",
+        kind=DesignKind.DATA_TABLE.value,
+        name="登录信息表",
+    )
+    context = RuleContext(
+        elements=[table],
+        required_data_tables=["登录信息表", "用户信息表"],
+    )
+
+    findings = check_data_tables_missing(context)
+
+    assert len(findings) == 1
+    assert "用户信息表" in findings[0].title
+
+
+def test_term_drift() -> None:
+    """同一编号不同名称应命中。"""
+    first = _element("SYS-1", name="模型管理")
+    second = _element("SYS-1", name="模型维护")
+    context = RuleContext(elements=[first, second])
+
+    findings = check_term_drift(context)
+
+    assert len(findings) == 1
+    assert "模型管理" in (findings[0].detail or "")
+    assert "模型维护" in (findings[0].detail or "")

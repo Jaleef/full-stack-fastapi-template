@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain import DesignKind, Dimension, Heading, Severity
-from app.models import DesignElement, RequirementUnit
+from app.models import AnalysisDocument, DesignElement, RequirementUnit
 
 
 @dataclass(slots=True)
@@ -20,6 +20,8 @@ class RuleContext:
     units: list[RequirementUnit] = field(default_factory=list)
     elements: list[DesignElement] = field(default_factory=list)
     headings: list[Heading] = field(default_factory=list)
+    documents: list[AnalysisDocument] = field(default_factory=list)
+    required_data_tables: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -454,19 +456,139 @@ def check_caption_mismatch(context: Any) -> list[FindingDraft]:
     return findings
 
 
-def check_version_refs(context: Any) -> list[Any]:
+def check_version_refs(context: Any) -> list[FindingDraft]:
     """检查引用文档版本与实际版本不一致。"""
-    ...
+    version_re = re.compile(r"V(\d+(?:\.\d+)+)", re.IGNORECASE)
+    documents = getattr(context, "documents", [])
+    if not documents:
+        return []
+
+    text_items: list[str] = []
+    for unit in getattr(context, "units", []):
+        text_items.extend(
+            value
+            for value in (unit.raw_text, unit.description, unit.title)
+            if value
+        )
+    for element in getattr(context, "elements", []):
+        text_items.extend(
+            value
+            for value in (element.raw_text, element.description)
+            if value
+        )
+    text = "\n".join(text_items)
+
+    findings: list[FindingDraft] = []
+    for document in documents:
+        current = (document.version_hint or "").strip()
+        if not current:
+            continue
+        current_key = current.lstrip("Vv")
+        cited = {
+            match.group(1)
+            for match in version_re.finditer(text)
+            if match.group(1) != current_key
+        }
+        for version in sorted(cited):
+            findings.append(
+                FindingDraft(
+                    code="DOC-VERSION-MISMATCH",
+                    dimension=Dimension.STRUCTURAL,
+                    severity=Severity.MINOR,
+                    title=f"版本引用不一致：{current} vs V{version}",
+                    detail=f"当前文档版本为 {current}，正文仍引用 V{version}。",
+                    evidence=[
+                        {
+                            "document": document.filename,
+                            "current": current,
+                            "cited": f"V{version}",
+                        }
+                    ],
+                )
+            )
+    return findings
 
 
-def check_constraints(context: Any) -> list[Any]:
+def check_constraints(context: Any) -> list[FindingDraft]:
     """检查技术选型或环境约束冲突。"""
-    ...
+    groups: dict[str, list[DesignElement]] = {}
+    for element in getattr(context, "elements", []):
+        if element.kind != DesignKind.CONSTRAINT.value:
+            continue
+        key = _norm(element.name)
+        if key:
+            groups.setdefault(key, []).append(element)
+
+    findings: list[FindingDraft] = []
+    for _key, group in groups.items():
+        values = {
+            _norm(element.constraints or "")
+            for element in group
+            if element.constraints
+        }
+        if len(values) < 2:
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-CONSTRAINT-CONFLICT",
+                dimension=Dimension.STRUCTURAL,
+                severity=Severity.MAJOR,
+                title=f"约束冲突：{group[0].name}",
+                detail="同一约束项存在不同取值：" + " / ".join(sorted(values)),
+                element_refs=[element.element_key for element in group],
+                evidence=[
+                    {
+                        "element_key": element.element_key,
+                        "constraints": element.constraints,
+                    }
+                    for element in group
+                ],
+            )
+        )
+    return findings
 
 
-def check_term_drift(context: Any) -> list[Any]:
+def check_term_drift(context: Any) -> list[FindingDraft]:
     """检查同一实体使用了不同名称。"""
-    ...
+    findings: list[FindingDraft] = []
+
+    by_code: dict[str, set[str]] = {}
+    for element in getattr(context, "elements", []):
+        if element.code:
+            by_code.setdefault(element.code, set()).add(element.name)
+    for code, names in by_code.items():
+        if len(names) < 2:
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-TERM-DRIFT",
+                dimension=Dimension.STRUCTURAL,
+                severity=Severity.MINOR,
+                title=f"设计术语漂移：{code}",
+                detail="同一编号使用了不同名称：" + " / ".join(sorted(names)),
+                evidence=[{"code": code, "names": sorted(names)}],
+            )
+        )
+
+    by_unit: dict[str, set[str]] = {}
+    for unit in getattr(context, "units", []):
+        if unit.external_id and unit.title:
+            by_unit.setdefault(unit.external_id, set()).add(unit.title)
+    for external_id, titles in by_unit.items():
+        if len(titles) < 2:
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-TERM-DRIFT",
+                dimension=Dimension.STRUCTURAL,
+                severity=Severity.MINOR,
+                title=f"需求术语漂移：{external_id}",
+                detail="同一需求编号使用了不同标题：" + " / ".join(sorted(titles)),
+                evidence=[{"external_id": external_id, "titles": sorted(titles)}],
+            )
+        )
+
+    return findings
 
 
 def check_placeholders(context: Any) -> list[Any]:
@@ -484,9 +606,36 @@ def check_perf_mismatch(context: Any) -> list[Any]:
     ...
 
 
-def check_data_tables_missing(context: Any) -> list[Any]:
+def check_data_tables_missing(context: Any) -> list[FindingDraft]:
     """检查需求中的数据表在设计里缺失。"""
-    ...
+    required = getattr(context, "required_data_tables", [])
+    if not required:
+        return []
+
+    design_names = [
+        _norm(element.name)
+        + _norm(element.description or "")
+        + _norm(element.raw_text or "")
+        for element in getattr(context, "elements", [])
+        if element.kind == DesignKind.DATA_TABLE.value
+    ]
+
+    findings: list[FindingDraft] = []
+    for table in required:
+        key = _norm(table)
+        if any(key and key in name for name in design_names):
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-DATA-TABLE-MISSING",
+                dimension=Dimension.COMPLETENESS,
+                severity=Severity.MAJOR,
+                title=f"设计缺少数据表：{table}",
+                detail=f"需求提到了数据表“{table}”，设计要素中未找到。",
+                evidence=[{"required_table": table}],
+            )
+        )
+    return findings
 
 
 BUILTIN_RULES = (
@@ -498,6 +647,10 @@ BUILTIN_RULES = (
     ("DS-FIELD-MISSING", Dimension.COMPLETENESS, Severity.MINOR, check_missing_fields),
     ("DS-CODE-DUPLICATE", Dimension.TRACEABILITY, Severity.MAJOR, check_element_code_duplicates),
     ("DS-CAPTION-MISMATCH", Dimension.COMPLETENESS, Severity.MINOR, check_caption_mismatch),
+    ("DOC-VERSION-MISMATCH", Dimension.STRUCTURAL, Severity.MINOR, check_version_refs),
+    ("DS-CONSTRAINT-CONFLICT", Dimension.STRUCTURAL, Severity.MAJOR, check_constraints),
+    ("DS-DATA-TABLE-MISSING", Dimension.COMPLETENESS, Severity.MAJOR, check_data_tables_missing),
+    ("DS-TERM-DRIFT", Dimension.STRUCTURAL, Severity.MINOR, check_term_drift),
 )
 
 
