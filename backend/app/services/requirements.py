@@ -501,12 +501,51 @@ def confirm_equivalence(
     return confirmed
 
 
+def _can_merge_atoms(
+    left: AtomicRequirement,
+    right: AtomicRequirement,
+    atom_units: dict[uuid.UUID, list[RequirementUnit]] | None,
+) -> bool:
+    """检查 kind、domain 与父子关系，判断两条原子是否允许合并。"""
+    if left.kind != right.kind:
+        return False
+    if not atom_units:
+        return True
+
+    left_units = atom_units.get(left.id, [])
+    right_units = atom_units.get(right.id, [])
+    left_domains = {unit.domain for unit in left_units if unit.domain}
+    right_domains = {unit.domain for unit in right_units if unit.domain}
+    if left_domains and right_domains and left_domains.isdisjoint(right_domains):
+        return False
+
+    for left_unit in left_units:
+        for right_unit in right_units:
+            if left_unit.id == right_unit.id:
+                continue
+            if (
+                left_unit.external_id
+                and right_unit.parent_external_id
+                and left_unit.external_id == right_unit.parent_external_id
+            ):
+                return False
+            if (
+                right_unit.external_id
+                and left_unit.parent_external_id
+                and right_unit.external_id == left_unit.parent_external_id
+            ):
+                return False
+
+    return True
+
+
 def _merge_groups(
     atoms: list[AtomicRequirement],
     pairs: list[MergeCandidate],
     confirmed: list[bool],
+    atom_units: dict[uuid.UUID, list[RequirementUnit]] | None = None,
 ) -> list[list[int]]:
-    """把确认等价的同 kind 原子合并成连通分量。"""
+    """把确认等价的同 kind、同域、非父子原子合并成连通分量。"""
     parent = list(range(len(atoms)))
 
     def find(index: int) -> int:
@@ -526,7 +565,11 @@ def _merge_groups(
             continue
         if not (0 <= pair.left < len(atoms) and 0 <= pair.right < len(atoms)):
             continue
-        if atoms[pair.left].kind != atoms[pair.right].kind:
+        if not _can_merge_atoms(
+            atoms[pair.left],
+            atoms[pair.right],
+            atom_units,
+        ):
             continue
         union(pair.left, pair.right)
 
@@ -536,16 +579,46 @@ def _merge_groups(
     return [sorted(group) for group in groups.values()]
 
 
+def _load_atom_units(
+    session: Session,
+    atoms: list[AtomicRequirement],
+) -> dict[uuid.UUID, list[RequirementUnit]]:
+    """加载原子对应的来源单元，用于域与父子规则。"""
+    atom_ids = [atom.id for atom in atoms]
+    if not atom_ids:
+        return {}
+
+    links = session.exec(
+        select(AtomSource).where(AtomSource.atom_id.in_(atom_ids))
+    ).all()
+    unit_ids = {link.unit_id for link in links}
+    if not unit_ids:
+        return {}
+
+    units = session.exec(
+        select(RequirementUnit).where(RequirementUnit.id.in_(unit_ids))
+    ).all()
+    unit_by_id = {unit.id: unit for unit in units}
+
+    atom_units: dict[uuid.UUID, list[RequirementUnit]] = {}
+    for link in links:
+        unit = unit_by_id.get(link.unit_id)
+        if unit is not None:
+            atom_units.setdefault(link.atom_id, []).append(unit)
+    return atom_units
+
+
 def merge_atoms(
     atoms: list[AtomicRequirement],
     pairs: list[MergeCandidate],
     confirmed: list[bool] | None = None,
+    atom_units: dict[uuid.UUID, list[RequirementUnit]] | None = None,
 ) -> list[AtomicRequirement]:
     """合并确认等价的原子，并保留全部来源单元。"""
     if confirmed is None:
         confirmed = [True] * len(pairs)
 
-    groups = _merge_groups(atoms, pairs, confirmed)
+    groups = _merge_groups(atoms, pairs, confirmed, atom_units)
     removed: set[int] = set()
 
     for group in groups:
@@ -568,12 +641,15 @@ def apply_atom_merges(
     atoms: list[AtomicRequirement],
     pairs: list[MergeCandidate],
     confirmed: list[bool] | None = None,
+    atom_units: dict[uuid.UUID, list[RequirementUnit]] | None = None,
 ) -> list[AtomicRequirement]:
     """在数据库中合并原子，并把来源并到保留原子。"""
     if confirmed is None:
         confirmed = [True] * len(pairs)
+    if atom_units is None:
+        atom_units = _load_atom_units(session, atoms)
 
-    groups = _merge_groups(atoms, pairs, confirmed)
+    groups = _merge_groups(atoms, pairs, confirmed, atom_units)
     removed: set[int] = set()
 
     for group in groups:

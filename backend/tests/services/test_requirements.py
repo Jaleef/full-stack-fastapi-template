@@ -711,3 +711,121 @@ def test_merge_atoms_skips_cross_kind() -> None:
 
     assert len(survivors) == 2
     assert all(atom.variant_count == 1 for atom in survivors)
+
+
+def _merge_units(
+    first: AtomicRequirement,
+    second: AtomicRequirement,
+    *,
+    left_domain: str | None,
+    right_domain: str | None,
+    left_external_id: str | None = None,
+    right_parent_id: str | None = None,
+) -> dict:
+    """构造原子到来源单元的映射。"""
+    analysis_id = uuid.uuid4()
+    unit1 = RequirementUnit(
+        analysis_id=analysis_id,
+        unit_key="u1",
+        domain=left_domain,
+        external_id=left_external_id,
+        raw_text=first.text,
+    )
+    unit2 = RequirementUnit(
+        analysis_id=analysis_id,
+        unit_key="u2",
+        domain=right_domain,
+        parent_external_id=right_parent_id,
+        raw_text=second.text,
+    )
+    return {first.id: [unit1], second.id: [unit2]}
+
+
+def test_merge_same_domain() -> None:
+    """同域、同 kind 的等价原子可以合并。"""
+    first = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持用户登录。",
+        kind="functional",
+    )
+    second = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应允许用户登录。",
+        kind="functional",
+    )
+    units = _merge_units(
+        first,
+        second,
+        left_domain="平台",
+        right_domain="平台",
+    )
+
+    survivors = merge_atoms(
+        [first, second],
+        [MergeCandidate(left=0, right=1, score=1.0)],
+        [True],
+        atom_units=units,
+    )
+
+    assert len(survivors) == 1
+    assert survivors[0].variant_count == 2
+
+
+def test_merge_skips_cross_domain() -> None:
+    """跨域原子不能合并。"""
+    first = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持用户登录。",
+        kind="functional",
+    )
+    second = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应允许用户登录。",
+        kind="functional",
+    )
+    units = _merge_units(
+        first,
+        second,
+        left_domain="平台",
+        right_domain="降水仪",
+    )
+
+    survivors = merge_atoms(
+        [first, second],
+        [MergeCandidate(left=0, right=1, score=1.0)],
+        [True],
+        atom_units=units,
+    )
+
+    assert len(survivors) == 2
+
+
+def test_merge_skips_parent_child() -> None:
+    """父子单元下的原子不能合并。"""
+    first = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持用户登录。",
+        kind="functional",
+    )
+    second = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="登录模块应支持用户登录。",
+        kind="functional",
+    )
+    units = _merge_units(
+        first,
+        second,
+        left_domain="平台",
+        right_domain="平台",
+        left_external_id="REQ-1",
+        right_parent_id="REQ-1",
+    )
+
+    survivors = merge_atoms(
+        [first, second],
+        [MergeCandidate(left=0, right=1, score=1.0)],
+        [True],
+        atom_units=units,
+    )
+
+    assert len(survivors) == 2
