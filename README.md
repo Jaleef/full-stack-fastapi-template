@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **E1（设计规则判定）**，D（需求解析）已完成。
+当前进行到 **E2（LLM 兜底）**，E1 已完成设计规则判定。

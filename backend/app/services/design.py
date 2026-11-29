@@ -2,12 +2,61 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel
 
-from app.domain import Block, DesignKind
+from app.domain import Block, BlockKind, DesignKind
 from app.models import DesignElement
 from app.services.llm import LLMClient
 from app.services.parsing import Profile
+
+
+def _norm(text: str) -> str:
+    """去掉空白，便于表头匹配。"""
+    return re.sub(r"\s+", "", text or "")
+
+
+def rule_kind(
+    block: Block,
+    section_title: str = "",
+) -> DesignKind | None:
+    """结构特征明显时直接返回要素类型。"""
+    if block.kind == BlockKind.TABLE and block.table:
+        rows = block.table
+        header = " ".join(_norm(cell) for cell in rows[0])
+
+        if "字段名称" in header or "字段类型" in header:
+            return DesignKind.DATA_TABLE
+        if any(key in header for key in ("约束", "开发环境", "限制")):
+            return DesignKind.CONSTRAINT
+
+        first_column = " ".join(
+            _norm(row[0]) for row in rows[:8] if row
+        )
+        if any(
+            key in first_column
+            for key in (
+                "模块编号",
+                "子模块编号",
+                "子功能编号",
+                "模块名称",
+                "功能名称",
+            )
+        ):
+            return DesignKind.MODULE
+
+        return None
+
+    if block.kind == BlockKind.PARAGRAPH:
+        title = _norm(section_title)
+        text = _norm(block.text)
+        if re.search(r"(页面|界面)", title):
+            return DesignKind.PAGE
+        if re.search(r"^(页面|界面).{0,12}(设计|描述|说明)?$", text):
+            return DesignKind.PAGE
+
+    return None
 
 
 class DesignDecision(BaseModel):
@@ -18,11 +67,6 @@ class DesignDecision(BaseModel):
     kind: str | None = None
     reason: str | None = None
     confidence: float | None = None
-
-
-def rule_kind(block: Block) -> DesignKind | None:
-    """结构特征明显时直接返回要素类型。"""
-    ...
 
 
 def judge_blocks(client: LLMClient, blocks: list[Block]) -> list[DesignDecision]:
