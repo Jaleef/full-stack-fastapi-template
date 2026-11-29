@@ -3,6 +3,7 @@ import { ArrowLeft, Sparkles } from "lucide-react"
 import { useState } from "react"
 
 import type { Analysis } from "@/client/types.gen"
+import { AnalysisHistory } from "@/components/Analysis/AnalysisHistory"
 import { ParseConfirm } from "@/components/Analysis/ParseConfirm"
 import { UploadPanel } from "@/components/Analysis/UploadPanel"
 import { Button } from "@/components/ui/button"
@@ -76,6 +77,8 @@ function WorkspacePage() {
       {startMutation.isPending && (
         <p className="text-sm text-muted-foreground">正在启动分析...</p>
       )}
+
+      <AnalysisHistory />
     </div>
   )
 }

@@ -10,6 +10,13 @@ import type {
 
 const ANALYSES_KEY = ["analyses"] as const
 
+async function fetchAnalysis(analysisId: string): Promise<Analysis> {
+  const response = await AnalysesService.getAnalysis({
+    path: { analysis_id: analysisId },
+  })
+  return response.data as Analysis
+}
+
 /** 获取分析列表。 */
 export function useAnalyses() {
   return useQuery({
@@ -18,6 +25,10 @@ export function useAnalyses() {
       const data = await AnalysesService.listAnalyses()
       return data.data ?? []
     },
+    refetchInterval: (query) => {
+      const items = query.state.data as Analysis[] | undefined
+      return items?.some((item) => item.status === "running") ? 1500 : false
+    },
   })
 }
 
@@ -25,12 +36,7 @@ export function useAnalyses() {
 export function useAnalysis(analysisId: string) {
   return useQuery({
     queryKey: ["analysis", analysisId],
-    queryFn: async () => {
-      const data = await AnalysesService.getAnalysis({
-        path: { analysis_id: analysisId },
-      })
-      return data.data as Analysis
-    },
+    queryFn: () => fetchAnalysis(analysisId),
     enabled: Boolean(analysisId),
   })
 }
@@ -97,13 +103,22 @@ export function useStartAnalysis() {
           queryKey: ["analysis", data.id],
         })
       }
+      queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })
     },
   })
 }
 
 /** 轮询分析进度。 */
-export function useAnalysisPolling(_analysisId: string) {
-  return useAnalysis(_analysisId)
+export function useAnalysisPolling(analysisId: string) {
+  return useQuery({
+    queryKey: ["analysis", analysisId],
+    queryFn: () => fetchAnalysis(analysisId),
+    enabled: Boolean(analysisId),
+    refetchInterval: (query) => {
+      const data = query.state.data as Analysis | undefined
+      return data?.status === "running" ? 1500 : false
+    },
+  })
 }
 
 /** 获取问题清单。 */
