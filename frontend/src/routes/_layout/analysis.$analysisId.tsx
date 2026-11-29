@@ -3,9 +3,14 @@ import { ArrowLeft, FileText, Loader2, Play, RefreshCw } from "lucide-react"
 
 import type { Analysis } from "@/client/types.gen"
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
+import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { useAnalysisPolling, useStartAnalysis } from "@/hooks/useAnalysis"
+import {
+  useAnalysisPolling,
+  useFindings,
+  useStartAnalysis,
+} from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
 
 export const Route = createFileRoute("/_layout/analysis/$analysisId")({
@@ -39,14 +44,11 @@ function documentStats(analysis: Analysis): DocumentStats[] {
     }))
 }
 
-function numberStat(analysis: Analysis, key: string): number {
-  const value = analysis.stats?.[key]
-  return typeof value === "number" ? value : 0
-}
-
 function AnalysisPage() {
   const { analysisId } = Route.useParams()
   const { data: analysis, isLoading, isError } = useAnalysisPolling(analysisId)
+  const { data: findings = [], isLoading: findingsLoading } =
+    useFindings(analysisId)
   const startMutation = useStartAnalysis()
   const { showErrorToast } = useCustomToast()
 
@@ -110,22 +112,12 @@ function AnalysisPage() {
 
       <AnalysisProgress analysis={analysis} />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          ["需求单元", numberStat(analysis, "units")],
-          ["设计要素", numberStat(analysis, "elements")],
-          ["问题", numberStat(analysis, "findings")],
-        ].map(([label, value]) => (
-          <Card key={String(label)}>
-            <CardContent className="pt-4">
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
-                {value}
-              </p>
-            </CardContent>
-          </Card>
+      {analysis.status === "done" &&
+        (findingsLoading ? (
+          <p className="text-sm text-muted-foreground">问题加载中...</p>
+        ) : (
+          <ScoreOverview analysis={analysis} findings={findings} />
         ))}
-      </div>
 
       <Card>
         <CardHeader>
