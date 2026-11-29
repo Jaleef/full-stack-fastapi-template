@@ -38,6 +38,8 @@ def rule_kind(
 
         if "字段名称" in header or "字段类型" in header:
             return DesignKind.DATA_TABLE
+        if "key" in header.lower() and "index" in header.lower():
+            return DesignKind.DATA_TABLE
         if any(key in header for key in ("约束", "开发环境", "限制")):
             return DesignKind.CONSTRAINT
 
@@ -93,8 +95,10 @@ MODULE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 DATA_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "index": ("编号", "序号"),
+    "index": ("编号", "序号", "Index", "索引"),
     "name": ("字段名称", "字段名"),
+    "key": ("Key", "文件键"),
+    "full_name": ("全称", "完整名称"),
     "meaning": ("字段含义", "字段说明", "含义"),
     "type": ("字段类型", "类型"),
     "length": ("字段长度", "长度"),

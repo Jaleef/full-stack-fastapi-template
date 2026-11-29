@@ -545,3 +545,60 @@ def test_prepare_elements_for_retrieval(real_embedder) -> None:
     assert len(element.text_hash or "") == 64
     assert len(element.embedding or []) == settings.EMBEDDING_DIM
     assert element.embedding_model == real_embedder.model
+
+
+def test_sample_acceptance() -> None:
+    """样例验收：63 模块、40 库表、第 3 章 0 条规则要素。"""
+    if not SAMPLE_DESIGN.exists():
+        pytest.skip(f"样例文档不存在：{SAMPLE_DESIGN}")
+
+    page_start = settings.DESIGN_PAGE_START
+    page_end = settings.DESIGN_PAGE_END or None
+    blocks = list(
+        iter_blocks(
+            SAMPLE_DESIGN,
+            page_start=page_start,
+            page_end=page_end,
+        )
+    )
+    pairs = list(assign_sections(blocks))
+
+    table_kinds = [
+        (rule_kind(block, section.title), block, section)
+        for block, section in pairs
+        if block.kind == BlockKind.TABLE
+    ]
+    module_count = sum(
+        1 for kind, _block, _section in table_kinds
+        if kind == DesignKind.MODULE
+    )
+    data_count = sum(
+        1 for kind, _block, _section in table_kinds
+        if kind == DesignKind.DATA_TABLE
+    )
+    chapter3_elements = [
+        (block, section)
+        for block, section in pairs
+        if section.number.split(".")[0] == "3"
+        and rule_kind(block, section.title) is not None
+    ]
+
+    assert module_count == 63
+    assert data_count == 40
+    assert chapter3_elements == []
+
+    table_5_61 = [
+        (block, section)
+        for kind, block, section in table_kinds
+        if kind == DesignKind.DATA_TABLE
+        and "5-61" in (block.caption or "")
+    ]
+    if table_5_61:
+        block, section = table_5_61[0]
+        element = extract_data_table(
+            uuid.uuid4(),
+            block,
+            section_no=section.number,
+            section_title=section.title,
+        )
+        assert element.fields
