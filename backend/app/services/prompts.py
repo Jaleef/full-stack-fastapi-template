@@ -20,6 +20,7 @@ REQUIREMENT_KINDS = (
 )
 
 EQUIVALENCE_VERDICTS = ("equivalent", "different", "uncertain")
+DESIGN_VERDICTS = ("element", "not_element")
 
 
 def build_requirement_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
@@ -178,7 +179,40 @@ functional, performance, interface, data, security, constraint, ui, other
 
 def build_design_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“候选块是否为设计要素”的提示词。"""
-    ...
+    system = """你是软件设计说明的审查员。请判断每个候选块是否是一个可匹配的设计要素。
+
+判定标签：
+- element：描述具体的软件设计对象，例如模块、子模块、接口、数据库表、页面、算法、约束或非功能设计。
+- not_element：目录、修订记录、封面、参考文件、文档约定、纯背景、研究方案/项目概述、总体性叙述，或没有具体设计对象的描述。
+
+kind 只能取以下值之一（not_element 时为 null）：
+module, submodule, interface, data_table, page, algorithm, constraint, nfr
+
+判定原则：
+1. 只看块本身和给定章节上下文，不要根据文档编号猜测。
+2. 一个具体的模块/页面/表/接口/约束才算 element；章节导语和背景不算。
+3. 大段研究内容、技术路线、项目目标、考核指标通常不是设计要素。
+4. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"decisions":[{"index":0,"verdict":"element","kind":"module","reason":"不超过50字","confidence":0.9}]}
+
+硬性要求：
+1. 每个输入 index 必须且只能出现一次；
+2. verdict 只能是 element / not_element；
+3. kind 只能是上述八类之一或 null；
+4. confidence 是 0 到 1 之间的小数；
+5. 不要输出 JSON 之外的任何文字。"""
+
+    user = "候选块（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
 
 
 def build_design_extract_messages(payload: dict[str, Any]) -> list[dict[str, str]]:

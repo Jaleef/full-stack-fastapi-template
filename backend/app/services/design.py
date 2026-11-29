@@ -6,10 +6,11 @@ import re
 
 from pydantic import BaseModel
 
-from app.domain import Block, BlockKind, DesignKind
-from app.models import DesignElement
+from app.domain import Block, BlockKind, DesignKind, Section
+from app.models import DesignElement, ParseDecision
 from app.services.llm import LLMClient
 from app.services.parsing import Profile
+from app.services.prompts import DESIGN_VERDICTS, build_design_judge_messages
 
 
 def _norm(text: str) -> str:
@@ -69,9 +70,132 @@ class DesignDecision(BaseModel):
     confidence: float | None = None
 
 
-def judge_blocks(client: LLMClient, blocks: list[Block]) -> list[DesignDecision]:
+def judge_blocks(
+    client: LLMClient,
+    blocks: list[Block],
+    section_titles: list[str] | None = None,
+    batch_size: int = 12,
+) -> list[DesignDecision]:
     """用模型判定结构特征不明显的块。"""
-    ...
+    if batch_size <= 0:
+        raise ValueError("batch_size 必须大于 0")
+    if not blocks:
+        return []
+
+    titles = section_titles or [""] * len(blocks)
+    unknown = [
+        (index, block)
+        for index, block in enumerate(blocks)
+        if rule_kind(block, titles[index] if index < len(titles) else "")
+        is None
+    ]
+    if not unknown:
+        return []
+
+    decisions: list[DesignDecision] = []
+    for offset in range(0, len(unknown), batch_size):
+        batch = unknown[offset : offset + batch_size]
+        payload = {
+            "blocks": [
+                {
+                    "index": local_index,
+                    "text": block.text or block.caption or "",
+                    "context": (
+                        f"章节：{titles[global_index]}"
+                        if global_index < len(titles) and titles[global_index]
+                        else ""
+                    ),
+                }
+                for local_index, (global_index, block) in enumerate(batch)
+            ]
+        }
+        messages = build_design_judge_messages(payload)
+        response = client.chat_json(
+            messages[0]["content"],
+            messages[1]["content"],
+        )
+
+        items = response.get("decisions")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                local_index = int(item.get("index"))
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= local_index < len(batch):
+                continue
+
+            verdict = str(item.get("verdict") or "").strip().lower()
+            if verdict not in DESIGN_VERDICTS:
+                continue
+
+            kind = item.get("kind")
+            if kind is not None:
+                kind = str(kind).strip().lower()
+                if kind not in {item.value for item in DesignKind}:
+                    kind = None
+
+            confidence = item.get("confidence")
+            if confidence is not None:
+                try:
+                    confidence = max(0.0, min(1.0, float(confidence)))
+                except (TypeError, ValueError):
+                    confidence = None
+
+            global_index = batch[local_index][0]
+            decisions.append(
+                DesignDecision(
+                    index=global_index,
+                    verdict=verdict,
+                    kind=kind if verdict == "element" else None,
+                    reason=str(item.get("reason") or "").strip() or None,
+                    confidence=confidence,
+                )
+            )
+
+    decisions.sort(key=lambda item: item.index)
+    return decisions
+
+
+def build_design_parse_decisions(
+    analysis_id,
+    blocks: list[Block],
+    decisions: list[DesignDecision],
+    sections: list[Section] | None = None,
+) -> list[ParseDecision]:
+    """把设计判定结果转成 parse_decision 行。"""
+    by_index = {decision.index: decision for decision in decisions}
+    rows: list[ParseDecision] = []
+
+    for order, block in enumerate(blocks):
+        decision = by_index.get(order)
+        if decision is None:
+            continue
+        section = (
+            sections[order]
+            if sections is not None and order < len(sections)
+            else Section()
+        )
+        rows.append(
+            ParseDecision(
+                analysis_id=analysis_id,
+                role="design",
+                block_index=block.index,
+                section_no=section.number or None,
+                section_title=section.title or None,
+                text=block.text or block.caption or "",
+                verdict=decision.verdict,
+                kind=decision.kind,
+                reason=decision.reason[:512] if decision.reason else None,
+                confidence=decision.confidence,
+                order_index=order,
+            )
+        )
+
+    return rows
 
 
 def extract_module(

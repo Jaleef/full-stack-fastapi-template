@@ -5,10 +5,10 @@
 
 ## 当前进度
 
-- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1、H1，共 32 / 73 步
+- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E2、H1，共 33 / 73 步
 - **部分完成**：无
-- **当前进行到**：**E2（LLM 兜底）**
-- **下一步**：E2（LLM 兜底）→ E3（module 字段）
+- **当前进行到**：**E3（module 字段）**
+- **下一步**：E3（module 字段）→ E4（data_table）
 
 > 说明：H1（生成前端客户端、路由骨架、侧边栏）在 Step 0 中提前完成，不阻塞后端进度。
 
@@ -30,12 +30,12 @@
 | B 文档结构与切块 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
 | C LLM 与检索底座 | 7 | 7 ✅ / 0 🟡 / 0 ⬜ |
 | D 需求解析 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
-| E 设计解析 | 9 | 1 ✅ / 0 🟡 / 8 ⬜ |
+| E 设计解析 | 9 | 2 ✅ / 0 🟡 / 7 ⬜ |
 | F 规则、裁决与聚合 | 12 | 0 ✅ |
 | G API 与导出 | 8 | 0 ✅ |
 | H 前端 | 9 | 1 ✅（H1） |
 | I 联调与交付 | 5 | 0 ✅ |
-| **合计** | **73** | **32 ✅ / 0 🟡 / 41 ⬜** |
+| **合计** | **73** | **33 ✅ / 0 🟡 / 40 ⬜** |
 
 ---
 
@@ -49,7 +49,7 @@
 | A4 | 移除模板功能 | 删除 Items、登录/用户/邮件、旧迁移、模板脚本与资产 | `import app.main` 与 `npm run build` 通过 | ✅ |
 | A5 | 数据模型 | `models.py` 10 张表 + `domain.py` 枚举与值对象；补中文注释 | `SQLModel.metadata` 含 10 表，`vector(1024)` 正确 | ✅ |
 | A6 | 初始迁移 | 删除模板旧迁移，生成 initial；建表 + `vector` 列 + HNSW 索引；**不建扩展** | `alembic upgrade head` 成功 | ✅（0001_initial，已在外部库验证 upgrade/downgrade） |
-| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 97 tests passed） |
+| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 100 tests passed） |
 
 ## B. 文档结构与切块（8 步）
 
@@ -94,7 +94,7 @@
 | # | 小步 | 要做什么 | 完成判据 | 状态 |
 |---|---|---|---|---|
 | E1 | 规则判定 | `services/design.py`：表头信号 → module/data_table/constraint；页面路径 → page | 单测：三类表识别正确 | ✅（6 tests；真实样例 63 module/37 data_table/1 constraint） |
-| E2 | LLM 兜底 | 12 块/批；写 `parse_decision(role=design)` | 第 3 章判 not_element | ⬜ |
+| E2 | LLM 兜底 | 12 块/批；写 `parse_decision(role=design)` | 第 3 章判 not_element | ✅（真实第 3 章 24/24 not_element；role=design 落库） |
 | E3 | module 字段 | 别名映射、合并单元格、多段落字段 | 单测：5.2.3 字段齐全 | ⬜ |
 | E4 | data_table | caption + 表头 + 行 → fields | 单测：表6-1 字段 4 条 | ⬜ |
 | E5 | 其余类型 | page / constraint 按行 / nfr / interface 端点 | 单测：表4-1 → 16 条约束 | ⬜ |

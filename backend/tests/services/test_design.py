@@ -1,9 +1,26 @@
-"""设计要素规则判定测试。"""
+"""设计要素规则判定与兜底测试。"""
 
 from __future__ import annotations
 
-from app.domain import Block, BlockKind, DesignKind
-from app.services.design import rule_kind
+from pathlib import Path
+
+import pytest
+from sqlmodel import select
+
+from app.crud import save_decisions
+from app.domain import Block, BlockKind, DesignKind, Section
+from app.models import Analysis, ParseDecision
+from app.services.design import (
+    DesignDecision,
+    build_design_parse_decisions,
+    judge_blocks,
+    rule_kind,
+)
+from app.services.docx_reader import iter_blocks
+from app.services.parsing import assign_sections
+from app.services.prompts import build_design_judge_messages
+
+SAMPLE_DESIGN = Path(__file__).resolve().parents[2] / "samples" / "design.docx"
 
 
 def _table(rows: list[list[str]]) -> Block:
@@ -84,3 +101,76 @@ def test_unrelated_blocks() -> None:
         )
         is None
     )
+
+
+def test_build_design_judge_messages() -> None:
+    """设计判定提示词应包含 element/not_element 规则。"""
+    messages = build_design_judge_messages(
+        {"blocks": [{"index": 0, "text": "系统总体研究方案"}]}
+    )
+
+    assert len(messages) == 2
+    assert "element" in messages[0]["content"]
+    assert "not_element" in messages[0]["content"]
+    assert "系统总体研究方案" in messages[1]["content"]
+
+
+def test_judge_chapter3_with_real_client(real_llm) -> None:
+    """第 3 章总体研究内容应全部判 not_element。"""
+    if not SAMPLE_DESIGN.exists():
+        pytest.skip(f"样例文档不存在：{SAMPLE_DESIGN}")
+
+    pairs = list(assign_sections(list(iter_blocks(SAMPLE_DESIGN))))
+    selected = [
+        (block, section)
+        for block, section in pairs
+        if section.number.split(".")[0] == "3"
+        and rule_kind(block, section.title) is None
+    ][:24]
+    assert len(selected) == 24
+
+    decisions = judge_blocks(
+        real_llm,
+        [block for block, _section in selected],
+        [section.title for _block, section in selected],
+    )
+
+    assert len(decisions) == 24
+    assert {item.index for item in decisions} == set(range(24))
+    assert all(item.verdict == "not_element" for item in decisions)
+
+
+def test_build_design_parse_decisions(session) -> None:
+    """设计判定应写 role=design 的 parse_decision。"""
+    analysis = Analysis(title="E2 设计判定")
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    blocks = [
+        Block(kind=BlockKind.PARAGRAPH, text="系统总体研究方案", index=0),
+        Block(kind=BlockKind.PARAGRAPH, text="登录模块设计", index=1),
+    ]
+    sections = [
+        Section(number="3", title="总体研究方案"),
+        Section(number="5.2", title="模块设计"),
+    ]
+    decisions = [
+        DesignDecision(index=0, verdict="not_element", reason="研究方案"),
+        DesignDecision(index=1, verdict="element", kind="module", reason="模块"),
+    ]
+
+    rows = build_design_parse_decisions(
+        analysis.id,
+        blocks,
+        decisions,
+        sections,
+    )
+    save_decisions(session, rows)
+
+    saved = session.exec(
+        select(ParseDecision).where(ParseDecision.role == "design")
+    ).all()
+    assert len(saved) == 2
+    assert {row.verdict for row in saved} == {"not_element", "element"}
+    assert {row.section_no for row in saved} == {"3", "5.2"}
