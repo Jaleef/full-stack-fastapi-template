@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, Loader2, Play, RefreshCw } from "lucide-react"
 import type { Analysis } from "@/client/types.gen"
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
 import { AuditView } from "@/components/Analysis/AuditView"
+import { ExportMenu } from "@/components/Analysis/ExportMenu"
 import { FindingsTable } from "@/components/Analysis/FindingsTable"
 import { MappingView } from "@/components/Analysis/MappingView"
 import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
@@ -110,6 +111,9 @@ function AnalysisPage() {
             )}
             {analysis.status === "failed" ? "重新运行" : "开始分析"}
           </Button>
+        )}
+        {analysis.status === "done" && analysis.id && (
+          <ExportMenu analysisId={analysis.id} />
         )}
       </div>
 

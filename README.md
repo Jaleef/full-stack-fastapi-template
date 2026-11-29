@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **H8（导出）**，H7 已完成审计页。
+当前进行到 **H9（构建与冒烟）**，H8 已完成导出。
