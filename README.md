@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **H2（上传页）**，G（API）阶段已完成。
+当前进行到 **H3（历史与轮询）**，H2 已完成上传与解析确认页。

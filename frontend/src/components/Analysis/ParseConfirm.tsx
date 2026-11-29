@@ -1,10 +1,225 @@
+import {
+  AlertTriangle,
+  Database,
+  FileText,
+  Play,
+  RefreshCw,
+} from "lucide-react"
+import { useState } from "react"
+
+import type { Analysis } from "@/client/types.gen"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { useUpdateAnalysisConfig } from "@/hooks/useAnalysis"
+import useCustomToast from "@/hooks/useCustomToast"
+
 interface ParseConfirmProps {
-  analysis: unknown
+  analysis: Analysis
+  onUpdated?: (analysis: Analysis) => void
   onStart?: () => void
-  onReconfigure?: (config: Record<string, string>) => void
 }
 
-export function ParseConfirm(_props: ParseConfirmProps) {
-  // TODO(H2): show block stats, warnings and extraction source selectors.
-  return null
+interface DocumentStats {
+  role: string
+  filename: string
+  blocks: number
+  tables: number
+  paragraphs: number
+  images: number
+  pages: number
+  source: string
+  warnings?: string[]
+}
+
+const SOURCE_OPTIONS = [
+  { value: "all", label: "全部结构块" },
+  { value: "tables", label: "仅表格" },
+  { value: "paragraphs", label: "仅段落" },
+  { value: "images", label: "仅图片" },
+]
+
+function readDocuments(analysis: Analysis): DocumentStats[] {
+  const value = analysis.stats?.documents
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item))
+    .map((item) => ({
+      role: String(item.role ?? ""),
+      filename: String(item.filename ?? ""),
+      blocks: Number(item.blocks ?? 0),
+      tables: Number(item.tables ?? 0),
+      paragraphs: Number(item.paragraphs ?? 0),
+      images: Number(item.images ?? 0),
+      pages: Number(item.pages ?? 0),
+      source: String(item.source ?? "all"),
+      warnings: Array.isArray(item.warnings) ? item.warnings.map(String) : [],
+    }))
+}
+
+function readSource(analysis: Analysis, role: string): string {
+  const roleConfig = analysis.config?.[role]
+  if (roleConfig && typeof roleConfig === "object") {
+    const source = (roleConfig as Record<string, unknown>).source
+    if (typeof source === "string") return source
+  }
+  return "all"
+}
+
+export function ParseConfirm({
+  analysis,
+  onUpdated,
+  onStart,
+}: ParseConfirmProps) {
+  const documents = readDocuments(analysis)
+  const [sources, setSources] = useState<Record<string, string>>({
+    requirements: readSource(analysis, "requirements"),
+    design: readSource(analysis, "design"),
+  })
+  const updateMutation = useUpdateAnalysisConfig()
+  const { showErrorToast } = useCustomToast()
+
+  const totalBlocks = documents.reduce((sum, item) => sum + item.blocks, 0)
+  const totalTables = documents.reduce((sum, item) => sum + item.tables, 0)
+  const warnings = documents.flatMap((item) => item.warnings ?? [])
+
+  const reconfigure = () => {
+    updateMutation.mutate(
+      {
+        analysisId: analysis.id ?? "",
+        config: {
+          requirements: { source: sources.requirements },
+          design: { source: sources.design },
+        },
+      },
+      {
+        onSuccess: (updated) => onUpdated?.(updated),
+        onError: (error) =>
+          showErrorToast(error instanceof Error ? error.message : "重解析失败"),
+      },
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      <Card>
+        <CardHeader>
+          <CardTitle>解析确认</CardTitle>
+          <CardDescription>
+            {analysis.title}：共 {totalBlocks} 个结构块、{totalTables} 张表。
+            确认来源无误后开始运行分析。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid gap-3 md:grid-cols-2">
+            {documents.map((document) => (
+              <div
+                key={document.role}
+                className="rounded-lg border bg-muted/30 p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <FileText className="size-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">
+                    {document.role === "requirements" ? "需求文档" : "设计文档"}
+                  </span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {document.filename}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+                  <div>
+                    <p className="text-lg font-semibold">{document.blocks}</p>
+                    <p className="text-[11px] text-muted-foreground">块</p>
+                  </div>
+                  <div>
+                    <p className="text-lg font-semibold">{document.tables}</p>
+                    <p className="text-[11px] text-muted-foreground">表</p>
+                  </div>
+                  <div>
+                    <p className="text-lg font-semibold">
+                      {document.paragraphs}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">段落</p>
+                  </div>
+                  <div>
+                    <p className="text-lg font-semibold">{document.pages}</p>
+                    <p className="text-[11px] text-muted-foreground">页</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {warnings.length > 0 && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertTitle>解析告警</AlertTitle>
+              <AlertDescription>
+                {warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {(["requirements", "design"] as const).map((role) => (
+              <div key={role} className="space-y-2">
+                <label
+                  htmlFor={`source-${role}`}
+                  className="text-sm font-medium"
+                >
+                  {role === "requirements" ? "需求抽取来源" : "设计抽取来源"}
+                </label>
+                <select
+                  id={`source-${role}`}
+                  value={sources[role]}
+                  onChange={(event) =>
+                    setSources((current) => ({
+                      ...current,
+                      [role]: event.target.value,
+                    }))
+                  }
+                  disabled={updateMutation.isPending}
+                  className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                >
+                  {SOURCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={reconfigure}
+              disabled={updateMutation.isPending}
+            >
+              <RefreshCw className="size-4" />
+              {updateMutation.isPending ? "重解析中..." : "应用来源并重解析"}
+            </Button>
+            <Button type="button" onClick={onStart} disabled={!analysis.id}>
+              <Play className="size-4" />
+              开始分析
+            </Button>
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Database className="size-3.5" />
+              重解析只改变切块来源，不会重新上传文件
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
 }
