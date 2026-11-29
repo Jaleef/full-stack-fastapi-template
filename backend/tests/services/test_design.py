@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from sqlmodel import select
 
+from app.core.config import settings
 from app.crud import save_decisions
 from app.domain import Block, BlockKind, DesignKind, Section
 from app.models import Analysis, DesignElement, ParseDecision
@@ -15,7 +16,9 @@ from app.services.design import (
     DesignDecision,
     attach_endpoints,
     attach_narrative,
+    build_atom_search_text,
     build_design_parse_decisions,
+    build_element_search_text,
     confirm_same,
     extract_constraint,
     extract_data_table,
@@ -27,6 +30,7 @@ from app.services.design import (
     infer_level,
     judge_blocks,
     merge_elements,
+    prepare_elements_for_retrieval,
     rule_kind,
     same_element_candidates,
 )
@@ -480,3 +484,64 @@ def test_confirm_same_real_client(real_llm) -> None:
     confirmed = confirm_same(real_llm, [first, duplicate, other], pairs)
 
     assert confirmed == [True, False]
+
+
+def test_build_element_search_text_labels() -> None:
+    """检索文本应带标签，并跳过空字段。"""
+    block = Block(
+        kind=BlockKind.TABLE,
+        text="",
+        index=4,
+        table=[
+            ["模块编号", "PPM-4"],
+            ["模块名称", "故障检测"],
+            ["接口", "GET /api/login"],
+            ["输入", "状态数据"],
+        ],
+    )
+    element = extract_module(
+        uuid.uuid4(),
+        block,
+        profile=Profile(name="generic"),
+    )
+
+    search_text = build_element_search_text(element)
+
+    assert "名称：故障检测" in search_text
+    assert "编号：PPM-4" in search_text
+    assert "接口：GET /api/login" in search_text
+    assert "输入：状态数据" in search_text
+    assert "性能：" not in search_text
+
+
+def test_build_atom_search_text() -> None:
+    """原子检索文本应包含单元标题与原子文本。"""
+    text = build_atom_search_text("登录需求", "系统应支持用户登录")
+
+    assert "单元：登录需求" in text
+    assert "原子：系统应支持用户登录" in text
+
+
+def test_prepare_elements_for_retrieval(real_embedder) -> None:
+    """检索文本、哈希与向量应写入设计要素。"""
+    block = Block(
+        kind=BlockKind.TABLE,
+        text="",
+        index=5,
+        table=[
+            ["模块编号", "PPM-4"],
+            ["模块名称", "故障检测"],
+        ],
+    )
+    element = extract_module(
+        uuid.uuid4(),
+        block,
+        profile=Profile(name="generic"),
+    )
+
+    prepare_elements_for_retrieval([element], real_embedder)
+
+    assert "名称：故障检测" in element.search_text
+    assert len(element.text_hash or "") == 64
+    assert len(element.embedding or []) == settings.EMBEDDING_DIM
+    assert element.embedding_model == real_embedder.model

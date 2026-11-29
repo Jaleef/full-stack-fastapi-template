@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import uuid
@@ -11,7 +12,7 @@ from pydantic import BaseModel
 
 from app.domain import Block, BlockKind, DesignKind, Section
 from app.models import DesignElement, ParseDecision
-from app.services.llm import LLMClient
+from app.services.llm import EmbeddingClient, LLMClient
 from app.services.parsing import Profile
 from app.services.prompts import (
     DESIGN_VERDICTS,
@@ -784,9 +785,84 @@ def merge_elements(
 
 def build_element_search_text(element: DesignElement) -> str:
     """把要素字段渲染成带标签的检索文本。"""
-    ...
+    labels = (
+        ("name", "名称"),
+        ("code", "编号"),
+        ("parent_code", "父编号"),
+        ("kind", "类型"),
+        ("level", "层级"),
+        ("domain", "域"),
+        ("section_no", "章节"),
+        ("caption", "表题"),
+        ("description", "描述"),
+        ("interface", "接口"),
+        ("input", "输入"),
+        ("output", "输出"),
+        ("performance", "性能"),
+        ("constraints", "约束"),
+        ("test_points", "测试要点"),
+        ("narrative", "叙述"),
+    )
+    parts: list[str] = []
+
+    for attribute, label in labels:
+        value = getattr(element, attribute, None)
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            parts.append(f"{label}：{text}")
+
+    fields = element.fields or []
+    rendered_fields: list[str] = []
+    for field in fields:
+        name = str(field.get("name") or "").strip()
+        meaning = str(field.get("meaning") or "").strip()
+        field_type = str(field.get("type") or "").strip()
+        if not name and not meaning:
+            continue
+        suffix = f"({field_type})" if field_type else ""
+        rendered_fields.append(
+            f"{name}{suffix}: {meaning}".strip(": ")
+        )
+    if rendered_fields:
+        parts.append("字段：" + "；".join(rendered_fields))
+
+    endpoints = (element.attributes or {}).get("api_endpoints") or []
+    if endpoints:
+        parts.append("端点：" + "；".join(str(item) for item in endpoints))
+
+    return "\n".join(parts)
 
 
 def build_atom_search_text(unit_title: str, atom_text: str) -> str:
     """拼装原子需求的检索文本，附带来源单元标题。"""
-    ...
+    title = (unit_title or "").strip()
+    atom = (atom_text or "").strip()
+    if title and atom:
+        return f"单元：{title}\n原子：{atom}"
+    if atom:
+        return f"原子：{atom}"
+    return f"单元：{title}" if title else ""
+
+
+def prepare_elements_for_retrieval(
+    elements: list[DesignElement],
+    embedder: EmbeddingClient,
+) -> None:
+    """生成设计要素检索文本、文本哈希与向量。"""
+    if not elements:
+        return
+
+    texts: list[str] = []
+    for element in elements:
+        element.search_text = build_element_search_text(element)
+        element.text_hash = hashlib.sha256(
+            element.search_text.encode("utf-8")
+        ).hexdigest()
+        texts.append(element.search_text)
+
+    vectors = embedder.embed(texts)
+    for element, vector in zip(elements, vectors, strict=True):
+        element.embedding = vector
+        element.embedding_model = embedder.model
