@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { AnalysesService } from "@/client"
+import { AnalysesService, FindingsService, MappingsService } from "@/client"
 import type {
   Analysis,
   Body_analyses_create_analysis,
@@ -158,19 +158,15 @@ export function useUpdateFinding() {
       status: string
       note?: string
     }) => {
-      const data = await fetch(
-        `/api/v1/findings/${params.findingId}?status=${encodeURIComponent(
-          params.status,
-        )}${params.note ? `&note=${encodeURIComponent(params.note)}` : ""}`,
-        { method: "PATCH" },
-      )
-      if (!data.ok) {
-        throw new Error(`更新失败：${data.status}`)
-      }
-      return data.json()
+      const response = await FindingsService.updateFinding({
+        path: { finding_id: params.findingId },
+        query: { status: params.status, note: params.note },
+      })
+      return response.data
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["findings"] })
+      queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })
     },
   })
 }
@@ -184,20 +180,14 @@ export function useReviewMapping() {
       reviewStatus: string
       reviewNote?: string
     }) => {
-      const data = await fetch(
-        `/api/v1/mappings/${params.mappingId}?review_status=${encodeURIComponent(
-          params.reviewStatus,
-        )}${
-          params.reviewNote
-            ? `&review_note=${encodeURIComponent(params.reviewNote)}`
-            : ""
-        }`,
-        { method: "PATCH" },
-      )
-      if (!data.ok) {
-        throw new Error(`复核失败：${data.status}`)
-      }
-      return data.json()
+      const response = await MappingsService.reviewMapping({
+        path: { mapping_id: params.mappingId },
+        query: {
+          review_status: params.reviewStatus,
+          review_note: params.reviewNote,
+        },
+      })
+      return response.data
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mappings"] })

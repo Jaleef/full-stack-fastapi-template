@@ -3,6 +3,7 @@ import { ArrowLeft, FileText, Loader2, Play, RefreshCw } from "lucide-react"
 
 import type { Analysis } from "@/client/types.gen"
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
+import { FindingsTable } from "@/components/Analysis/FindingsTable"
 import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -118,6 +119,15 @@ function AnalysisPage() {
         ) : (
           <ScoreOverview analysis={analysis} findings={findings} />
         ))}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">问题清单</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FindingsTable analysisId={analysisId} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
