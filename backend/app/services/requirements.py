@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -15,13 +17,14 @@ from app.models import (
     ParseDecision,
     RequirementUnit,
 )
-from app.services.llm import LLMClient
+from app.services.llm import EmbeddingClient, LLMClient
 from app.services.prompts import (
     REQUIREMENT_KINDS,
     REQUIREMENT_VERDICTS,
     build_atomize_messages,
     build_requirement_judge_messages,
 )
+from app.services.retrieval import BM25FieldIndex, rrf_fuse
 
 
 class Decision(BaseModel):
@@ -350,12 +353,99 @@ class MergeCandidate:
     score: float
 
 
+def prepare_atoms_for_merge(
+    atoms: list[AtomicRequirement],
+    embedder: EmbeddingClient,
+    unit_titles: dict[uuid.UUID, str] | None = None,
+) -> None:
+    """生成原子检索文本、文本哈希与向量。"""
+    if not atoms:
+        return
+
+    titles = unit_titles or {}
+    texts: list[str] = []
+    for atom in atoms:
+        title = titles.get(atom.id, "")
+        atom.search_text = (
+            f"{atom.text} {title}".strip() if title else atom.text
+        )
+        atom.text_hash = hashlib.sha256(
+            atom.search_text.encode("utf-8")
+        ).hexdigest()
+        texts.append(atom.search_text)
+
+    vectors = embedder.embed(texts)
+    for atom, vector in zip(atoms, vectors, strict=True):
+        atom.embedding = vector
+        atom.embedding_model = embedder.model
+
+
+def _cosine(left: list[float], right: list[float]) -> float:
+    """计算两个向量的余弦相似度。"""
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
+    left_norm = math.sqrt(sum(value * value for value in left))
+    right_norm = math.sqrt(sum(value * value for value in right))
+    if left_norm == 0 or right_norm == 0:
+        return 0.0
+    return dot / (left_norm * right_norm)
+
+
 def find_merge_candidates(
     atoms: list[AtomicRequirement],
     k: int = 5,
 ) -> list[MergeCandidate]:
     """用 BM25F 与向量召回近似重复的原子对。"""
-    ...
+    if len(atoms) < 2 or k <= 0:
+        return []
+
+    index = BM25FieldIndex(
+        [{"name": atom.search_text or atom.text} for atom in atoms]
+    )
+    pair_scores: dict[tuple[int, int], float] = {}
+    neighbor_k = max(k * 2, 5)
+
+    for left_index, atom in enumerate(atoms):
+        bm25_ranking = [
+            index
+            for index, _score in index.search(
+                atom.search_text or atom.text,
+                k=neighbor_k,
+            )
+        ]
+
+        vector_ranking: list[int] = []
+        if atom.embedding:
+            scored = []
+            for right_index, other in enumerate(atoms):
+                if right_index == left_index or not other.embedding:
+                    continue
+                scored.append(
+                    (
+                        right_index,
+                        _cosine(atom.embedding, other.embedding),
+                    )
+                )
+            scored.sort(key=lambda item: (-item[1], item[0]))
+            vector_ranking = [
+                index for index, _score in scored[:neighbor_k]
+            ]
+
+        fused = rrf_fuse([bm25_ranking, vector_ranking])
+        for right_index, score in fused[:k]:
+            if right_index == left_index:
+                continue
+            pair = (
+                min(left_index, right_index),
+                max(left_index, right_index),
+            )
+            pair_scores[pair] = max(pair_scores.get(pair, 0.0), score)
+
+    candidates = [
+        MergeCandidate(left=left, right=right, score=score)
+        for (left, right), score in pair_scores.items()
+    ]
+    candidates.sort(key=lambda item: (-item.score, item.left, item.right))
+    return candidates
 
 
 def confirm_equivalence(

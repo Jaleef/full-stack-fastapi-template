@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sqlmodel import select
 
+from app.core.config import settings
 from app.crud import save_atoms, save_decisions, save_units
 from app.domain import Block, BlockKind, CandidateBlock, DocRole, Section
 from app.models import (
@@ -37,7 +38,9 @@ from app.services.requirements import (
     build_parse_decisions,
     dedupe_atoms,
     fill_missing,
+    find_merge_candidates,
     judge_blocks,
+    prepare_atoms_for_merge,
     split_atoms,
     validate_spans,
 )
@@ -536,3 +539,55 @@ def test_build_atoms_skips_non_source_text() -> None:
     assert len(atoms) == 1
     assert atoms[0].text == "系统应支持用户登录。"
     assert sources[0].span_text in unit.raw_text
+
+
+def test_prepare_atoms_for_merge(real_embedder) -> None:
+    """检索文本、标题、文本哈希与向量应写入原子。"""
+    first = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持用户登录。",
+        kind="functional",
+    )
+    second = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持导出报表。",
+        kind="functional",
+    )
+
+    prepare_atoms_for_merge(
+        [first, second],
+        real_embedder,
+        {first.id: "登录需求"},
+    )
+
+    assert first.search_text == "系统应支持用户登录。 登录需求"
+    assert second.search_text == "系统应支持导出报表。"
+    assert len(first.text_hash or "") == 64
+    assert len(first.embedding or []) == settings.EMBEDDING_DIM
+    assert first.embedding_model == real_embedder.model
+
+
+def test_find_merge_candidates_includes_paraphrase(real_embedder) -> None:
+    """语义改写即使字面不同，也应进入合并候选。"""
+    first = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="系统应支持用户登录。",
+        kind="functional",
+    )
+    paraphrase = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="用户凭账号和密码进入平台。",
+        kind="functional",
+    )
+    unrelated = AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text="报表导出功能应支持 Excel 文件。",
+        kind="functional",
+    )
+
+    prepare_atoms_for_merge([first, paraphrase, unrelated], real_embedder)
+
+    candidates = find_merge_candidates([first, paraphrase, unrelated], k=2)
+    pairs = {(candidate.left, candidate.right) for candidate in candidates}
+
+    assert (0, 1) in pairs
