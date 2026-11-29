@@ -205,13 +205,41 @@ def validate_evidence(
     return verdict
 
 
+CROSS_DOMAIN_CONFIDENCE_THRESHOLD = 0.7
+
+
 def apply_cross_domain_guard(
     verdict: AtomVerdict,
     atom_domain: str,
     element_domains: dict[str, str],
 ) -> AtomVerdict:
     """把没有理由的跨域 satisfy 降级为 partial。"""
-    ...
+    for link in verdict.links:
+        element_domain = element_domains.get(link.element, "") or ""
+        cross_domain = bool(
+            atom_domain
+            and element_domain
+            and atom_domain != element_domain
+        )
+        link.cross_domain = cross_domain
+
+        if not cross_domain or link.relation != Relation.SATISFY.value:
+            continue
+
+        if (
+            not link.rationale.strip()
+            or link.confidence < CROSS_DOMAIN_CONFIDENCE_THRESHOLD
+        ):
+            link.relation = Relation.PARTIAL.value
+            link.confidence = min(link.confidence, 0.5)
+            suffix = "跨域且缺少充分理由，降级为 partial"
+            link.rationale = (
+                f"{link.rationale}；{suffix}"
+                if link.rationale
+                else suffix
+            )
+
+    return verdict
 
 
 def apply_numeric_override(

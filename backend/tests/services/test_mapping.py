@@ -13,6 +13,7 @@ from app.services.mapping import (
     AtomVerdict,
     EvidenceModel,
     LinkVerdict,
+    apply_cross_domain_guard,
     build_candidates,
     judge_atom,
     validate_evidence,
@@ -303,3 +304,57 @@ def test_validate_refs_drops_unknown_elements() -> None:
     validate_refs(verdict, candidates)
 
     assert [link.element for link in verdict.links] == ["login"]
+
+
+def test_cross_domain_without_reason_downgraded() -> None:
+    """跨域且无理由的 satisfy 应降级为 partial。"""
+    verdict = AtomVerdict(
+        atom="系统应支持用户登录。",
+        links=[_link(atom="系统应支持用户登录", element="登录模块支持用户登录")],
+    )
+
+    apply_cross_domain_guard(
+        verdict,
+        atom_domain="平台",
+        element_domains={"login": "降水仪"},
+    )
+
+    assert verdict.links[0].cross_domain is True
+    assert verdict.links[0].relation == "partial"
+    assert verdict.links[0].confidence <= 0.5
+
+
+def test_cross_domain_with_reason_kept() -> None:
+    """跨域但有充分理由且高置信度时保留 satisfy。"""
+    link = _link(
+        atom="系统应支持用户登录",
+        element="登录模块支持用户登录",
+    )
+    link.rationale = "平台复用降水仪模块的登录接口，接口协议一致"
+    verdict = AtomVerdict(atom="系统应支持用户登录。", links=[link])
+
+    apply_cross_domain_guard(
+        verdict,
+        atom_domain="平台",
+        element_domains={"login": "降水仪"},
+    )
+
+    assert verdict.links[0].cross_domain is True
+    assert verdict.links[0].relation == "satisfy"
+
+
+def test_same_domain_not_downgraded() -> None:
+    """同域 satisfy 不受跨域守卫影响。"""
+    verdict = AtomVerdict(
+        atom="系统应支持用户登录。",
+        links=[_link(atom="系统应支持用户登录", element="登录模块支持用户登录")],
+    )
+
+    apply_cross_domain_guard(
+        verdict,
+        atom_domain="平台",
+        element_domains={"login": "平台"},
+    )
+
+    assert verdict.links[0].cross_domain is False
+    assert verdict.links[0].relation == "satisfy"
