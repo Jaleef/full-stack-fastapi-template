@@ -33,6 +33,7 @@ from app.models import (
     RequirementUnit,
 )
 from app.services.docx_reader import iter_blocks
+from app.services.pipeline import run_pipeline_task
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -262,7 +263,26 @@ def start_analysis(
     background_tasks: BackgroundTasks,
 ) -> Analysis:
     """在后台启动完整分析流水线。"""
-    ...
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        return analysis
+
+    analysis.status = "running"
+    analysis.progress = 0
+    analysis.stage = "queued"
+    analysis.error = None
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    background_tasks.add_task(
+        run_pipeline_task,
+        analysis.id,
+        session.get_bind(),
+    )
+    return analysis
 
 
 @router.post("/{analysis_id}/rerun", response_model=Analysis)

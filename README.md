@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **G2（运行与进度）**，G1 已完成上传与切块接口。
+当前进行到 **G3（配置重解析）**，G2 已完成运行与进度。

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -75,3 +77,26 @@ def test_upload_rejects_non_docx(client: TestClient, tmp_path) -> None:
     )
 
     assert response.status_code == 400
+
+
+def test_run_pipeline_reaches_done(client: TestClient, tmp_path) -> None:
+    """运行接口应在后台推进到 done。"""
+    settings.DATA_DIR = tmp_path
+    created = client.post("/api/v1/analyses/sample").json()
+    analysis_id = created["id"]
+
+    started = client.post(f"/api/v1/analyses/{analysis_id}/run")
+    assert started.status_code == 200
+
+    status = started.json()
+    for _ in range(60):
+        if status["status"] in {"done", "failed"}:
+            break
+        time.sleep(0.5)
+        status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+
+    assert status["status"] == "done"
+    assert status["progress"] == 100
+    assert status["stats"]["units"] > 0
+    assert status["stats"]["elements"] > 0
+    assert status["stats"]["findings"] > 0
