@@ -1,1 +1,77 @@
-"""TODO: API tests for analyses, findings, mappings and exports."""
+"""G1 分析上传与查询接口测试。"""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.core.config import settings
+
+
+def test_create_sample_analysis(client: TestClient, tmp_path) -> None:
+    """样例分析应落盘、切块并返回统计。"""
+    settings.DATA_DIR = tmp_path
+
+    response = client.post("/api/v1/analyses/sample")
+
+    assert response.status_code == 200
+    analysis = response.json()
+    assert analysis["status"] == "parsed"
+    assert analysis["stats"]["total_blocks"] > 0
+    assert len(analysis["stats"]["documents"]) == 2
+
+    analyses = client.get("/api/v1/analyses").json()
+    assert any(item["id"] == analysis["id"] for item in analyses)
+
+    documents = client.get(
+        f"/api/v1/analyses/{analysis['id']}/documents"
+    ).json()
+    assert {item["role"] for item in documents} == {"requirements", "design"}
+    assert all(item["sha256"] for item in documents)
+
+
+def test_upload_analysis(client: TestClient, tmp_path) -> None:
+    """上传两份 docx 应返回 200 和块统计。"""
+    settings.DATA_DIR = tmp_path
+    requirements = settings.SAMPLE_DIR / "requirements.docx"
+    design = settings.SAMPLE_DIR / "design.docx"
+
+    response = client.post(
+        "/api/v1/analyses",
+        data={"title": "上传测试"},
+        files={
+            "requirements": (
+                "requirements.docx",
+                requirements.read_bytes(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+            "design": (
+                "design.docx",
+                design.read_bytes(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["title"] == "上传测试"
+    assert payload["stats"]["total_blocks"] > 0
+    roles = {
+        item["role"]
+        for item in payload["stats"]["documents"]
+    }
+    assert roles == {"requirements", "design"}
+
+
+def test_upload_rejects_non_docx(client: TestClient, tmp_path) -> None:
+    """非 docx 文件应返回 400。"""
+    settings.DATA_DIR = tmp_path
+    response = client.post(
+        "/api/v1/analyses",
+        files={
+            "requirements": ("requirements.txt", b"not a docx", "text/plain"),
+            "design": ("design.txt", b"not a docx", "text/plain"),
+        },
+    )
+
+    assert response.status_code == 400
