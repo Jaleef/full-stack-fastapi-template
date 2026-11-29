@@ -493,22 +493,66 @@ def extract_section_element(block: Block, section_title: str) -> DesignElement:
 
 def attach_narrative(element: DesignElement, neighbors: list[str]) -> DesignElement:
     """把相邻叙述段落合并进要素的检索文本。"""
-    ...
+    parts = [text.strip() for text in neighbors if text and text.strip()]
+    if parts:
+        existing = (element.narrative or "").strip()
+        element.narrative = "\n".join(
+            ([existing] if existing else []) + parts
+        )
+    return element
 
 
-def infer_level(text: str) -> str:
+def infer_level(text: str) -> str | None:
     """从措辞判断系统级、子系统级或部件级。"""
-    ...
+    normalized = _norm(text)
+    if re.search(r"部件级|部件级别|核心部件", normalized):
+        return "部件级"
+    if re.search(r"子系统级|子系统级别", normalized):
+        return "子系统级"
+    if re.search(r"系统级|系统级别", normalized):
+        return "系统级"
+    if "模块级" in normalized:
+        return "模块级"
+    return None
 
 
-def infer_domain(section_title: str) -> str:
+DOMAIN_KEYWORDS = ("平台", "降水仪", "重力波", "测云仪")
+
+
+def infer_domain(section_title: str) -> str | None:
     """从章节标题判断平台或具体仪器域。"""
-    ...
+    normalized = _norm(section_title)
+    for keyword in DOMAIN_KEYWORDS:
+        if keyword in normalized:
+            return keyword
+    return None
+
+
+ENDPOINT_PATTERNS = (
+    re.compile(r"\b(GET|POST|PUT|DELETE|PATCH)\s+(/[^\s,;，；]+)"),
+    re.compile(r"(?:wss?|https?)://[^\s,;，；]+"),
+)
 
 
 def attach_endpoints(element: DesignElement) -> DesignElement:
     """从接口字段解析出 API 端点。"""
-    ...
+    text = element.interface or element.description or ""
+    endpoints: list[str] = []
+
+    for pattern in ENDPOINT_PATTERNS:
+        for match in pattern.finditer(text):
+            if match.lastindex and match.lastindex >= 2:
+                endpoint = f"{match.group(1).upper()} {match.group(2)}"
+            else:
+                endpoint = match.group(0)
+            if endpoint not in endpoints:
+                endpoints.append(endpoint)
+
+    attributes = dict(element.attributes or {})
+    if endpoints:
+        attributes["api_endpoints"] = endpoints
+    element.attributes = attributes
+    return element
 
 
 def same_element_candidates(

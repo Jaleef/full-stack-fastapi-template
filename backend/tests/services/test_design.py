@@ -13,6 +13,8 @@ from app.domain import Block, BlockKind, DesignKind, Section
 from app.models import Analysis, ParseDecision
 from app.services.design import (
     DesignDecision,
+    attach_endpoints,
+    attach_narrative,
     build_design_parse_decisions,
     extract_constraint,
     extract_data_table,
@@ -20,6 +22,8 @@ from app.services.design import (
     extract_module,
     extract_nfr,
     extract_page,
+    infer_domain,
+    infer_level,
     judge_blocks,
     rule_kind,
 )
@@ -359,3 +363,43 @@ def test_extract_page_interface_nfr() -> None:
     assert "GET /api/login" in (interface.interface or "")
     assert nfr.kind == DesignKind.NFR.value
     assert nfr.name == "性能设计"
+
+
+def test_infer_level() -> None:
+    """层级应从措辞推断。"""
+    assert infer_level("系统级故障检测模块设计") == "系统级"
+    assert infer_level("子系统级别状态监测") == "子系统级"
+    assert infer_level("部件级健康度管理") == "部件级"
+    assert infer_level("降水仪状态监测模块设计") is None
+
+
+def test_attach_narrative_domain_endpoints() -> None:
+    """narrative、domain、api_endpoints 应并入要素。"""
+    block = Block(
+        kind=BlockKind.TABLE,
+        text="",
+        index=10,
+        table=[
+            ["模块编号", "PPM-4"],
+            ["模块名称", "故障检测"],
+            ["接口", "GET /api/login\nPOST /api/users\nhttps://example.com"],
+        ],
+    )
+    element = extract_module(
+        uuid.uuid4(),
+        block,
+        profile=Profile(name="generic"),
+    )
+
+    attach_narrative(element, ["第一段说明", "", "第二段说明"])
+    element.level = infer_level("部件级故障检测模块设计")
+    element.domain = infer_domain("降水仪故障检测模块设计")
+    attach_endpoints(element)
+
+    assert "第一段说明" in (element.narrative or "")
+    assert "第二段说明" in (element.narrative or "")
+    assert element.level == "部件级"
+    assert element.domain == "降水仪"
+    assert "GET /api/login" in element.attributes["api_endpoints"]
+    assert "POST /api/users" in element.attributes["api_endpoints"]
+    assert "https://example.com" in element.attributes["api_endpoints"]
