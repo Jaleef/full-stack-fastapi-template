@@ -554,6 +554,25 @@ def list_atoms(
     return list(session.exec(statement).all())
 
 
+@router.get("/{analysis_id}/atom-sources", response_model=list[AtomSource])
+def list_atom_sources(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> list[AtomSource]:
+    """返回原子需求的来源单元关联。"""
+    _require_analysis(session, analysis_id)
+    statement = (
+        select(AtomSource)
+        .join(
+            AtomicRequirement,
+            AtomSource.atom_id == AtomicRequirement.id,
+        )
+        .where(AtomicRequirement.analysis_id == analysis_id)
+        .order_by(AtomSource.seq)
+    )
+    return list(session.exec(statement).all())
+
+
 @router.get("/{analysis_id}/elements", response_model=list[DesignElement])
 def list_elements(
     session: SessionDep,

@@ -151,6 +151,20 @@ def test_atoms_pagination(client: TestClient, session: Session) -> None:
     assert len(response.json()) == 1
 
 
+def test_atom_sources(client: TestClient, session: Session) -> None:
+    """原子来源应返回单元关联。"""
+    analysis_id = _seed(session)["analysis"].id
+
+    response = client.get(
+        f"/api/v1/analyses/{analysis_id}/atom-sources"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload) == 1
+    assert payload[0]["span_text"] == "需求1"
+
+
 def test_elements_filter(client: TestClient, session: Session) -> None:
     """设计要素支持 kind/domain 过滤。"""
     analysis_id = _seed(session)["analysis"].id

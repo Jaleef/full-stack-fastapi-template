@@ -3,9 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { AnalysesService, FindingsService, MappingsService } from "@/client"
+import { client } from "@/client/client.gen"
 import type {
   Analysis,
+  AtomicRequirement,
   Body_analyses_create_analysis,
+  DesignElement,
+  RequirementUnit,
 } from "@/client/types.gen"
 
 const ANALYSES_KEY = ["analyses"] as const
@@ -118,6 +122,71 @@ export function useAnalysisPolling(analysisId: string) {
       const data = query.state.data as Analysis | undefined
       return data?.status === "running" ? 1500 : false
     },
+  })
+}
+
+/** 原子来源。 */
+export interface AtomSource {
+  id?: string
+  atom_id: string
+  unit_id: string
+  seq?: number
+  span_text?: string
+}
+
+/** 获取需求单元。 */
+export function useUnits(analysisId: string) {
+  return useQuery({
+    queryKey: ["units", analysisId],
+    queryFn: async () => {
+      const response = await AnalysesService.listUnits({
+        path: { analysis_id: analysisId },
+      })
+      return (response.data ?? []) as RequirementUnit[]
+    },
+    enabled: Boolean(analysisId),
+  })
+}
+
+/** 获取原子需求。 */
+export function useAtoms(analysisId: string) {
+  return useQuery({
+    queryKey: ["atoms", analysisId],
+    queryFn: async () => {
+      const response = await AnalysesService.listAtoms({
+        path: { analysis_id: analysisId },
+      })
+      return (response.data ?? []) as AtomicRequirement[]
+    },
+    enabled: Boolean(analysisId),
+  })
+}
+
+/** 获取设计要素。 */
+export function useElements(analysisId: string) {
+  return useQuery({
+    queryKey: ["elements", analysisId],
+    queryFn: async () => {
+      const response = await AnalysesService.listElements({
+        path: { analysis_id: analysisId },
+      })
+      return (response.data ?? []) as DesignElement[]
+    },
+    enabled: Boolean(analysisId),
+  })
+}
+
+/** 获取原子到需求单元的来源关系。 */
+export function useAtomSources(analysisId: string) {
+  return useQuery({
+    queryKey: ["atom-sources", analysisId],
+    queryFn: async () => {
+      const response = await client.get<AtomSource[]>({
+        url: `/api/v1/analyses/${analysisId}/atom-sources`,
+      })
+      return response.data ?? []
+    },
+    enabled: Boolean(analysisId),
   })
 }
 

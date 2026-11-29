@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, Loader2, Play, RefreshCw } from "lucide-react"
 import type { Analysis } from "@/client/types.gen"
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
 import { FindingsTable } from "@/components/Analysis/FindingsTable"
+import { MappingView } from "@/components/Analysis/MappingView"
 import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -126,6 +127,15 @@ function AnalysisPage() {
         </CardHeader>
         <CardContent>
           <FindingsTable analysisId={analysisId} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">需求—设计映射</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <MappingView analysisId={analysisId} />
         </CardContent>
       </Card>
 
