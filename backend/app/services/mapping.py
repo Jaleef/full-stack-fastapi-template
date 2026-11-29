@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.domain import Candidate
-from app.models import AtomMapping, DesignElement, Finding, RequirementUnit
+from app.models import (
+    AtomicRequirement,
+    AtomMapping,
+    DesignElement,
+    Finding,
+    RequirementUnit,
+)
 from app.services.llm import LLMClient
+from app.services.retrieval import CandidateRetriever
 
 
 class EvidenceModel(BaseModel):
@@ -17,6 +25,19 @@ class EvidenceModel(BaseModel):
 
     atom: str = ""
     element: str = ""
+
+
+def build_candidates(
+    retriever: CandidateRetriever,
+    analysis_id: uuid.UUID,
+    atoms: Sequence[AtomicRequirement],
+    k: int = 8,
+) -> dict[uuid.UUID, list[Candidate]]:
+    """为每个原子构造 top-K 设计要素候选。"""
+    return {
+        atom.id: retriever.for_atom(analysis_id, atom, k=k)
+        for atom in atoms
+    }
 
 
 class LinkVerdict(BaseModel):
