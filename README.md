@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **H9（构建与冒烟）**，H8 已完成导出。
+当前进行到 **I1（端到端联调）**，H（前端）阶段已完成。
