@@ -11,6 +11,7 @@ from app.domain import Candidate, Relation
 from app.models import (
     Analysis,
     AtomicRequirement,
+    AtomMapping,
     DesignElement,
     RequirementUnit,
 )
@@ -23,8 +24,11 @@ from app.services.mapping import (
     apply_placeholder_override,
     apply_protocol_override,
     build_candidates,
+    collect_findings,
+    compute_coverage,
     judge_atom,
     judge_orphan_element,
+    pending_reviews,
     validate_evidence,
     validate_refs,
 )
@@ -501,3 +505,113 @@ def test_reverse_judgement_three_classes(real_llm) -> None:
     assert has_basis.atom_ref == "REQ-1"
     assert platform.verdict == "platform"
     assert no_basis.verdict == "no_basis"
+
+
+def _atom(text: str) -> AtomicRequirement:
+    """构造成原子。"""
+    return AtomicRequirement(
+        analysis_id=uuid.uuid4(),
+        text=text,
+        kind="functional",
+    )
+
+
+def _element_for_coverage(name: str) -> DesignElement:
+    """构造成设计要素。"""
+    return DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key=f"module:{name}",
+        kind="module",
+        name=name,
+    )
+
+
+def _mapping(
+    analysis_id,
+    atom_id,
+    element_id,
+    relation: str,
+    review_status: str = "open",
+) -> AtomMapping:
+    """构造一条映射。"""
+    return AtomMapping(
+        analysis_id=analysis_id,
+        atom_id=atom_id,
+        element_id=element_id,
+        relation=relation,
+        confidence=0.9,
+        review_status=review_status,
+    )
+
+
+def test_coverage_counts_shared_atom_once() -> None:
+    """共享原子按 id 只计一次。"""
+    analysis_id = uuid.uuid4()
+    atom_a = _atom("需求A")
+    atom_b = _atom("需求B")
+    atom_c = _atom("需求C")
+    element_1 = _element_for_coverage("模块1")
+    element_2 = _element_for_coverage("模块2")
+    links = [
+        _mapping(analysis_id, atom_a.id, element_1.id, "satisfy"),
+        _mapping(analysis_id, atom_a.id, element_2.id, "uncertain"),
+        _mapping(analysis_id, atom_b.id, element_1.id, "partial"),
+    ]
+
+    coverage = compute_coverage(
+        [atom_a, atom_a, atom_b, atom_c],
+        [element_1, element_2],
+        links,
+    )
+
+    assert coverage.atom_count == 3
+    assert coverage.covered_atoms == 2
+    assert coverage.atom_coverage == 0.6667
+    assert coverage.element_count == 2
+    assert coverage.supported_elements == 1
+    assert coverage.element_support == 0.5
+
+
+def test_collect_findings() -> None:
+    """未覆盖原子和 contradict 映射应生成问题。"""
+    analysis_id = uuid.uuid4()
+    atom_a = _atom("需求A")
+    atom_c = _atom("需求C")
+    element_1 = _element_for_coverage("模块1")
+    links = [
+        _mapping(analysis_id, atom_a.id, element_1.id, "contradict"),
+    ]
+
+    findings = collect_findings(
+        analysis_id,
+        [atom_a, atom_c],
+        [element_1],
+        links,
+    )
+
+    codes = {finding.code for finding in findings}
+    assert "SEM-UNCOVERED" in codes
+    assert "SEM-CONTRADICT" in codes
+
+
+def test_pending_reviews() -> None:
+    """只有 open 状态的映射进入待确认队列。"""
+    analysis_id = uuid.uuid4()
+    atom = _atom("需求A")
+    element = _element_for_coverage("模块1")
+    open_link = _mapping(
+        analysis_id,
+        atom.id,
+        element.id,
+        "uncertain",
+        review_status="open",
+    )
+    accepted_link = _mapping(
+        analysis_id,
+        atom.id,
+        element.id,
+        "satisfy",
+        review_status="accepted",
+    )
+
+    assert pending_reviews([open_link, accepted_link]) == [open_link]

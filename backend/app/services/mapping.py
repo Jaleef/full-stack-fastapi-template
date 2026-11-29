@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.domain import Candidate, Relation
+from app.domain import Candidate, Dimension, Relation, Severity
 from app.models import (
     AtomicRequirement,
     AtomMapping,
@@ -487,13 +487,57 @@ class Coverage(BaseModel):
     element_support: float = 0.0
 
 
+COVERED_RELATIONS = {
+    Relation.SATISFY.value,
+    Relation.PARTIAL.value,
+}
+
+
 def compute_coverage(
     atoms: Sequence[Any],
     elements: Sequence[Any],
     links: Sequence[Any],
 ) -> Coverage:
-    """计算原子覆盖率与要素支持率。"""
-    ...
+    """计算原子覆盖率与要素支持率；共享原子按 id 只计一次。"""
+    unique_atoms = {
+        atom.id: atom
+        for atom in atoms
+        if getattr(atom, "id", None) is not None
+    }
+    unique_elements = {
+        element.id: element
+        for element in elements
+        if getattr(element, "id", None) is not None
+    }
+
+    covered_atoms = {
+        link.atom_id
+        for link in links
+        if link.relation in COVERED_RELATIONS
+    }
+    supported_elements = {
+        link.element_id
+        for link in links
+        if link.relation in COVERED_RELATIONS
+    }
+
+    atom_count = len(unique_atoms)
+    element_count = len(unique_elements)
+    covered_count = len(covered_atoms & set(unique_atoms))
+    supported_count = len(supported_elements & set(unique_elements))
+
+    return Coverage(
+        atom_count=atom_count,
+        covered_atoms=covered_count,
+        atom_coverage=round(covered_count / atom_count, 4) if atom_count else 0.0,
+        element_count=element_count,
+        supported_elements=supported_count,
+        element_support=(
+            round(supported_count / element_count, 4)
+            if element_count
+            else 0.0
+        ),
+    )
 
 
 def collect_findings(
@@ -503,9 +547,60 @@ def collect_findings(
     links: Sequence[Any],
 ) -> list[Finding]:
     """根据判定结果生成语义类问题。"""
-    ...
+    _ = elements
+    covered_atoms = {
+        link.atom_id
+        for link in links
+        if link.relation in COVERED_RELATIONS
+    }
+    unique_atoms = {
+        atom.id: atom
+        for atom in atoms
+        if getattr(atom, "id", None) is not None
+    }
+
+    findings: list[Finding] = []
+    for atom_id, atom in unique_atoms.items():
+        if atom_id in covered_atoms:
+            continue
+        findings.append(
+            Finding(
+                analysis_id=analysis_id,
+                code="SEM-UNCOVERED",
+                dimension=Dimension.COMPLETENESS.value,
+                severity=Severity.MAJOR.value,
+                title=f"需求未被设计覆盖：{atom.text[:50]}",
+                detail=f"原子需求“{atom.text}”没有任何 satisfy/partial 映射。",
+                atom_refs=[str(atom_id)],
+                source="rule",
+            )
+        )
+
+    for link in links:
+        if link.relation != Relation.CONTRADICT.value:
+            continue
+        findings.append(
+            Finding(
+                analysis_id=analysis_id,
+                code="SEM-CONTRADICT",
+                dimension=Dimension.SEMANTIC.value,
+                severity=Severity.BLOCKER.value,
+                title="需求与设计冲突",
+                detail=f"原子 {link.atom_id} 与设计要素 {link.element_id} 冲突。",
+                atom_refs=[str(link.atom_id)],
+                element_refs=[str(link.element_id)],
+                source="llm",
+                confidence=link.confidence,
+            )
+        )
+
+    return findings
 
 
 def pending_reviews(links: Sequence[AtomMapping]) -> list[AtomMapping]:
     """返回需要人工复核的映射。"""
-    ...
+    return [
+        link
+        for link in links
+        if link.review_status == "open"
+    ]
