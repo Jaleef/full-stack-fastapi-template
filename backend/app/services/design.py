@@ -377,24 +377,113 @@ def extract_data_table(
     )
 
 
-def extract_page(block: Block, section_title: str) -> DesignElement:
+def extract_page(
+    analysis_id: uuid.UUID,
+    block: Block,
+    section_no: str | None = None,
+    section_title: str | None = None,
+) -> DesignElement:
     """从页面设计小节抽取页面要素。"""
-    ...
+    name = section_title or block.text[:100] or "未命名页面"
+    return DesignElement(
+        analysis_id=analysis_id,
+        element_key=f"page:{section_no or block.index}:{block.index}",
+        kind=DesignKind.PAGE.value,
+        name=name,
+        section_no=section_no,
+        section_title=section_title,
+        description=block.text or None,
+        raw_text=block.text,
+        order_index=block.index,
+    )
 
 
-def extract_constraint(block: Block) -> list[DesignElement]:
+def extract_constraint(
+    analysis_id: uuid.UUID,
+    block: Block,
+    section_no: str | None = None,
+    section_title: str | None = None,
+) -> list[DesignElement]:
     """把技术选型或环境约束表按行拆成要素。"""
-    ...
+    rows = block.table or []
+    elements: list[DesignElement] = []
+
+    for row_index, row in enumerate(rows[1:], start=1):
+        if not row:
+            continue
+        label = row[0].strip()
+        value = " ".join(
+            cell.strip() for cell in row[1:] if cell.strip()
+        ).strip()
+        if not label and not value:
+            continue
+
+        name = label or f"约束{row_index}"
+        text = f"{name}: {value}".strip(": ")
+        elements.append(
+            DesignElement(
+                analysis_id=analysis_id,
+                element_key=(
+                    f"constraint:{section_no or block.index}:{row_index}"
+                ),
+                kind=DesignKind.CONSTRAINT.value,
+                name=name,
+                section_no=section_no,
+                section_title=section_title,
+                caption=block.caption,
+                description=text,
+                constraints=value or None,
+                raw_text=text,
+                order_index=block.index * 100 + row_index,
+            )
+        )
+
+    return elements
 
 
-def extract_interface(block: Block) -> DesignElement:
+def extract_interface(
+    analysis_id: uuid.UUID,
+    block: Block,
+    section_no: str | None = None,
+    section_title: str | None = None,
+) -> DesignElement:
     """抽取模块表之外定义的接口要素。"""
-    ...
+    name = section_title or block.text[:100] or "未命名接口"
+    return DesignElement(
+        analysis_id=analysis_id,
+        element_key=f"interface:{section_no or block.index}:{block.index}",
+        kind=DesignKind.INTERFACE.value,
+        name=name,
+        section_no=section_no,
+        section_title=section_title,
+        description=block.text or None,
+        interface=block.text or None,
+        raw_text=block.text,
+        order_index=block.index,
+    )
 
 
-def extract_nfr(block: Block, client: LLMClient) -> DesignElement:
+def extract_nfr(
+    analysis_id: uuid.UUID,
+    block: Block,
+    client: LLMClient | None = None,
+    section_no: str | None = None,
+    section_title: str | None = None,
+) -> DesignElement:
     """抽取性能、安全或可靠性设计要素。"""
-    ...
+    _ = client  # 保留参数，后续需要 LLM 补字段时使用
+    name = section_title or block.text[:100] or "未命名非功能设计"
+    return DesignElement(
+        analysis_id=analysis_id,
+        element_key=f"nfr:{section_no or block.index}:{block.index}",
+        kind=DesignKind.NFR.value,
+        name=name,
+        section_no=section_no,
+        section_title=section_title,
+        description=block.text or None,
+        raw_text=block.text,
+        order_index=block.index,
+    )
 
 
 def extract_section_element(block: Block, section_title: str) -> DesignElement:

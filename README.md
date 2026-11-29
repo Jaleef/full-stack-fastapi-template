@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **E5（其余类型）**，E4 已完成数据库表字段抽取。
+当前进行到 **E6（关联合并）**，E5 已完成其余设计类型抽取。

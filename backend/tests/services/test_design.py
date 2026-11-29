@@ -14,8 +14,12 @@ from app.models import Analysis, ParseDecision
 from app.services.design import (
     DesignDecision,
     build_design_parse_decisions,
+    extract_constraint,
     extract_data_table,
+    extract_interface,
     extract_module,
+    extract_nfr,
+    extract_page,
     judge_blocks,
     rule_kind,
 )
@@ -298,3 +302,60 @@ def test_extract_data_table_from_6_2_1() -> None:
     assert element.fields[0]["meaning"] == "用户编号"
     assert element.fields[0]["type"] == "Int"
     assert element.section_no == "6.2.1"
+
+
+def test_extract_constraint_from_4_1() -> None:
+    """真实表4-1 应按数据行拆成约束要素。"""
+    if not SAMPLE_DESIGN.exists():
+        pytest.skip(f"样例文档不存在：{SAMPLE_DESIGN}")
+
+    pairs = list(assign_sections(list(iter_blocks(SAMPLE_DESIGN))))
+    block = next(
+        block
+        for block, section in pairs
+        if block.kind == BlockKind.TABLE
+        and block.caption
+        and "4-1" in block.caption
+    )
+
+    elements = extract_constraint(
+        uuid.uuid4(),
+        block,
+        section_no="4.3",
+        section_title="开发工具选择",
+    )
+
+    assert len(elements) == 17
+    assert elements[0].kind == DesignKind.CONSTRAINT.value
+    assert elements[0].name == "操作系统"
+    assert "ubuntu" in (elements[0].constraints or "")
+    assert len({element.element_key for element in elements}) == 17
+
+
+def test_extract_page_interface_nfr() -> None:
+    """page / interface / nfr 的基础要素应能生成。"""
+    page = extract_page(
+        uuid.uuid4(),
+        _paragraph("登录页面"),
+        section_no="5.3",
+        section_title="登录页面设计",
+    )
+    interface = extract_interface(
+        uuid.uuid4(),
+        _paragraph("GET /api/login"),
+        section_no="5.4",
+        section_title="登录接口",
+    )
+    nfr = extract_nfr(
+        uuid.uuid4(),
+        _paragraph("登录响应时间应小于1秒"),
+        section_no="5.5",
+        section_title="性能设计",
+    )
+
+    assert page.kind == DesignKind.PAGE.value
+    assert page.name == "登录页面设计"
+    assert interface.kind == DesignKind.INTERFACE.value
+    assert "GET /api/login" in (interface.interface or "")
+    assert nfr.kind == DesignKind.NFR.value
+    assert nfr.name == "性能设计"
