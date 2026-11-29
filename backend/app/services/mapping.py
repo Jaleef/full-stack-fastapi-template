@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.domain import Candidate
+from app.domain import Candidate, Relation
 from app.models import (
     AtomicRequirement,
     AtomMapping,
@@ -17,6 +17,7 @@ from app.models import (
     RequirementUnit,
 )
 from app.services.llm import LLMClient
+from app.services.prompts import build_mapping_judge_messages
 from app.services.retrieval import CandidateRetriever
 
 
@@ -67,7 +68,79 @@ def judge_atom(
     candidates: list[Candidate],
 ) -> AtomVerdict:
     """让模型针对候选要素裁决一个原子需求。"""
-    ...
+    selected = candidates[:8]
+    if not selected:
+        return AtomVerdict(atom=atom_text, unmatched=True)
+
+    payload = {
+        "atom": atom_text,
+        "context": context,
+        "candidates": [
+            {
+                "element": candidate.element_key,
+                "name": candidate.name or candidate.element_key,
+                "kind": candidate.kind,
+                "text": candidate.text,
+            }
+            for candidate in selected
+        ],
+    }
+    messages = build_mapping_judge_messages(payload)
+    response = client.chat_json(
+        messages[0]["content"],
+        messages[1]["content"],
+    )
+
+    allowed = {candidate.element_key for candidate in selected}
+    allowed_relations = {relation.value for relation in Relation}
+    links: list[LinkVerdict] = []
+    seen: set[str] = set()
+
+    raw_verdicts = response.get("verdicts")
+    if isinstance(raw_verdicts, list):
+        for item in raw_verdicts:
+            if not isinstance(item, dict):
+                continue
+            element = str(item.get("element") or "").strip()
+            if element not in allowed or element in seen:
+                continue
+
+            relation = str(item.get("relation") or "").strip().lower()
+            if relation not in allowed_relations:
+                continue
+
+            confidence = item.get("confidence")
+            try:
+                confidence = max(0.0, min(1.0, float(confidence or 0.0)))
+            except (TypeError, ValueError):
+                confidence = 0.0
+
+            evidence = item.get("evidence")
+            if not isinstance(evidence, dict):
+                evidence = {}
+
+            links.append(
+                LinkVerdict(
+                    element=element,
+                    relation=relation,
+                    confidence=confidence,
+                    evidence=EvidenceModel(
+                        atom=str(evidence.get("atom") or ""),
+                        element=str(evidence.get("element") or ""),
+                    ),
+                    rationale=str(item.get("rationale") or "").strip(),
+                )
+            )
+            seen.add(element)
+            if len(links) >= 3:
+                break
+
+    unmatched = bool(response.get("unmatched")) and not links
+    return AtomVerdict(
+        atom=atom_text,
+        links=links,
+        unmatched=unmatched,
+    )
 
 
 def validate_refs(

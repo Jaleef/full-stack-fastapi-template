@@ -256,7 +256,35 @@ def build_design_extract_messages(payload: dict[str, Any]) -> list[dict[str, str
 
 def build_mapping_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“原子需求对候选要素裁决”的提示词。"""
-    ...
+    system = """你是软件需求与设计一致性分析员。
+给定一条原子需求和最多 8 个候选设计要素，请判断每个候选与需求的关系。
+
+关系只能是：
+- satisfy：设计明确、完整地实现了该原子需求。
+- partial：设计只实现了一部分，或缺少条件/指标/接口。
+- contradict：设计与需求冲突（行为、阈值、协议、对象不一致）。
+- uncertain：证据不足，无法可靠判断。
+
+判定原则：
+1. 只依据给出的候选要素内容，不要引用候选之外的设计。
+2. evidence.atom 必须是原子需求原文的连续片段。
+3. evidence.element 必须是候选要素原文的连续片段。
+4. 设计只写占位符或只有名称没有内容时，倾向 uncertain/partial。
+5. 最多返回 3 条 verdict；没有相关候选时 unmatched=true。
+6. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"unmatched": false, "verdicts":[{"element":"候选的 element_key","relation":"satisfy","confidence":0.9,"evidence":{"atom":"原文片段","element":"原文片段"},"rationale":"简短理由"}]}"""
+
+    user = "原子需求与候选（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
 
 
 def build_reverse_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:

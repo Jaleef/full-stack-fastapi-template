@@ -161,3 +161,5 @@ class Candidate:
     score: float
     sources: list[str] = field(default_factory=list)
     kind: str = ""
+    name: str = ""
+    text: str = ""

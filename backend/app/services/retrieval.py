@@ -335,6 +335,12 @@ class CandidateRetriever:
                     ),
                     sources=sources,
                     kind=str(document.get("kind") or ""),
+                    name=str(
+                        document.get("name")
+                        or document.get("element_key")
+                        or element_id
+                    ),
+                    text=str(document.get("description") or ""),
                 )
             )
 

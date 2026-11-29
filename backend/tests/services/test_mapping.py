@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
+
 from sqlmodel import Session
 
 from app.core.config import settings
+from app.domain import Candidate, Relation
 from app.models import Analysis, AtomicRequirement, DesignElement
-from app.services.mapping import build_candidates
+from app.services.mapping import build_candidates, judge_atom
+from app.services.prompts import build_mapping_judge_messages
 from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 DIM = settings.EMBEDDING_DIM
@@ -113,3 +117,67 @@ def test_performance_and_data_atoms_are_recalled(session: Session) -> None:
     assert any(item.element_id == perf.id for item in perf_candidates)
     assert any(item.element_id == table.id for item in data_candidates)
     assert all(len(items) <= 3 for items in candidates.values())
+
+
+def test_mapping_judge_messages() -> None:
+    """裁决提示词应包含关系枚举和候选。"""
+    messages = build_mapping_judge_messages(
+        {
+            "atom": "系统应支持登录",
+            "context": "章节：5.1",
+            "candidates": [
+                {
+                    "element": "login",
+                    "name": "登录功能",
+                    "kind": "module",
+                    "text": "支持用户登录",
+                }
+            ],
+        }
+    )
+
+    assert len(messages) == 2
+    assert "satisfy" in messages[0]["content"]
+    assert "contradict" in messages[0]["content"]
+    assert "系统应支持登录" in messages[1]["content"]
+
+
+def test_judge_atom_real_client(real_llm) -> None:
+    """真实客户端应返回合法关系与候选内 element_key。"""
+    candidates = [
+        Candidate(
+            element_id=uuid.uuid4(),
+            element_key="login-module",
+            score=0.9,
+            sources=["vector"],
+            kind="module",
+            name="登录功能",
+            text="系统支持用户通过账号和密码登录。",
+        ),
+        Candidate(
+            element_id=uuid.uuid4(),
+            element_key="report-module",
+            score=0.5,
+            sources=["bm25"],
+            kind="module",
+            name="报表导出",
+            text="导出统计报表。",
+        ),
+    ]
+
+    verdict = judge_atom(
+        real_llm,
+        "系统应支持用户登录。",
+        "章节：5.1 登录模块",
+        candidates,
+    )
+
+    allowed = {candidate.element_key for candidate in candidates}
+    relations = {relation.value for relation in Relation}
+
+    assert verdict.atom == "系统应支持用户登录。"
+    assert verdict.links
+    assert all(link.element in allowed for link in verdict.links)
+    assert all(link.relation in relations for link in verdict.links)
+    assert all(0.0 <= link.confidence <= 1.0 for link in verdict.links)
+    assert verdict.unmatched is False
