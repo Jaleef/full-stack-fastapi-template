@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **F12（无头脚本）**，F11 已完成聚合。
+当前进行到 **G1（分析接口）**，F（规则）阶段已完成。
