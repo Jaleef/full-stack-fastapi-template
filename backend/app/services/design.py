@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 
 from pydantic import BaseModel
 
@@ -68,6 +69,19 @@ class DesignDecision(BaseModel):
     kind: str | None = None
     reason: str | None = None
     confidence: float | None = None
+
+
+MODULE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "code": ("模块编号", "子模块编号", "子功能编号", "功能编号"),
+    "name": ("模块名称", "子模块名称", "功能名称", "模块名"),
+    "description": ("功能描述", "模块描述", "描述", "功能说明"),
+    "interface": ("接口", "接口名称", "接口定义"),
+    "input": ("输入", "输入项", "输入参数"),
+    "output": ("输出", "输出项", "输出参数"),
+    "performance": ("性能", "性能指标", "性能要求"),
+    "constraints": ("限制条件", "约束", "约束条件", "限制"),
+    "test_points": ("测试要点", "测试规程", "测试要求"),
+}
 
 
 def judge_blocks(
@@ -199,12 +213,81 @@ def build_design_parse_decisions(
 
 
 def extract_module(
+    analysis_id: uuid.UUID,
     block: Block,
-    labels: list[str],
-    profile: Profile,
+    labels: list[str] | None = None,
+    profile: Profile | None = None,
+    section_no: str | None = None,
+    section_title: str | None = None,
 ) -> DesignElement:
     """从模块设计表抽取一个模块要素。"""
-    ...
+    _ = labels  # 保留参数，兼容后续按画像传入表头标签
+
+    aliases = dict(MODULE_FIELD_ALIASES)
+    if profile is not None:
+        aliases.update(profile.element_fields or {})
+
+    fields: dict[str, str] = {}
+    last_key: str | None = None
+    raw_lines: list[str] = []
+
+    for row in block.table or []:
+        if not row:
+            continue
+        label = _norm(row[0])
+        value = "\n".join(part for part in row[1:] if part).strip()
+        if label:
+            matched = next(
+                (
+                    key
+                    for key, names in aliases.items()
+                    if any(name == label or name in label for name in names)
+                ),
+                None,
+            )
+            if matched is not None:
+                if value:
+                    fields[matched] = (
+                        f"{fields[matched]}\n{value}"
+                        if matched in fields
+                        else value
+                    )
+                last_key = matched
+            else:
+                last_key = None
+        elif value and last_key is not None:
+            fields[last_key] = (
+                f"{fields[last_key]}\n{value}"
+                if last_key in fields
+                else value
+            )
+
+        if label or value:
+            raw_lines.append(f"{label}: {value}".strip(": "))
+
+    code = fields.get("code")
+    name = fields.get("name") or code or "未命名模块"
+    element_key = f"module:{code or block.index}"
+
+    return DesignElement(
+        analysis_id=analysis_id,
+        element_key=element_key,
+        kind=DesignKind.MODULE.value,
+        code=code or None,
+        name=name,
+        section_no=section_no,
+        section_title=section_title,
+        caption=block.caption,
+        description=fields.get("description"),
+        interface=fields.get("interface"),
+        input=fields.get("input"),
+        output=fields.get("output"),
+        performance=fields.get("performance"),
+        constraints=fields.get("constraints"),
+        test_points=fields.get("test_points"),
+        raw_text="\n".join(raw_lines),
+        order_index=block.index,
+    )
 
 
 def extract_data_table(block: Block) -> DesignElement:

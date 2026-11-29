@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -13,11 +14,12 @@ from app.models import Analysis, ParseDecision
 from app.services.design import (
     DesignDecision,
     build_design_parse_decisions,
+    extract_module,
     judge_blocks,
     rule_kind,
 )
 from app.services.docx_reader import iter_blocks
-from app.services.parsing import assign_sections
+from app.services.parsing import Profile, assign_sections
 from app.services.prompts import build_design_judge_messages
 
 SAMPLE_DESIGN = Path(__file__).resolve().parents[2] / "samples" / "design.docx"
@@ -174,3 +176,68 @@ def test_build_design_parse_decisions(session) -> None:
     assert len(saved) == 2
     assert {row.verdict for row in saved} == {"not_element", "element"}
     assert {row.section_no for row in saved} == {"3", "5.2"}
+
+
+def test_extract_module_from_5_2_3() -> None:
+    """5.2.3 的模块表应抽出编号、名称、描述、接口、输入、输出。"""
+    if not SAMPLE_DESIGN.exists():
+        pytest.skip(f"样例文档不存在：{SAMPLE_DESIGN}")
+
+    pairs = list(assign_sections(list(iter_blocks(SAMPLE_DESIGN))))
+    block = next(
+        block
+        for block, section in pairs
+        if section.number == "5.2.3"
+        and block.kind == BlockKind.TABLE
+        and block.table
+        and "PPM-4" in block.table[0]
+    )
+
+    element = extract_module(
+        uuid.uuid4(),
+        block,
+        profile=Profile(name="generic"),
+        section_no="5.2.3",
+        section_title="降水仪故障检测模块设计",
+    )
+
+    assert element.kind == DesignKind.MODULE.value
+    assert element.code == "PPM-4"
+    assert element.name == "故障检测"
+    assert element.description
+    assert element.interface
+    assert "GetFeatureData" in element.interface
+    assert element.input
+    assert element.output
+    assert element.section_no == "5.2.3"
+    assert element.element_key == "module:PPM-4"
+
+
+def test_extract_module_aliases_and_multiline() -> None:
+    """别名、合并单元格续行和多段落字段应被保留。"""
+    block = Block(
+        kind=BlockKind.TABLE,
+        text="",
+        index=2,
+        table=[
+            ["子功能编号", "MM-1"],
+            ["功能名称", "模型更新"],
+            ["模块描述", "第一段\n第二段"],
+            ["", "续行内容"],
+            ["性能指标", "响应时间小于1秒"],
+        ],
+    )
+
+    element = extract_module(
+        uuid.uuid4(),
+        block,
+        labels=[],
+        profile=Profile(name="generic"),
+    )
+
+    assert element.code == "MM-1"
+    assert element.name == "模型更新"
+    assert "第一段" in (element.description or "")
+    assert "第二段" in (element.description or "")
+    assert "续行内容" in (element.description or "")
+    assert element.performance == "响应时间小于1秒"
