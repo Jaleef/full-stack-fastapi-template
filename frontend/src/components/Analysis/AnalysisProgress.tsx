@@ -14,6 +14,7 @@ const STAGE_LABELS: Record<string, string> = {
   parse: "解析文档",
   units: "抽取需求单元",
   design: "抽取设计要素",
+  audit: "生成审计记录",
   rules: "执行确定性规则",
   aggregate: "汇总统计",
   reparsed: "已重解析",

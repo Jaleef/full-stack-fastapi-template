@@ -490,10 +490,26 @@ def delete_analysis(session: SessionDep, analysis_id: uuid.UUID) -> dict[str, st
 
 @router.get("/{analysis_id}/parse-decisions", response_model=list[ParseDecision])
 def list_parse_decisions(
-    session: SessionDep, analysis_id: uuid.UUID, role: str | None = None
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+    role: str | None = None,
+    skip: int = 0,
+    limit: int = 200,
 ) -> list[ParseDecision]:
     """返回解析审计用的块级判定结果。"""
-    ...
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = select(ParseDecision).where(
+        ParseDecision.analysis_id == analysis_id
+    )
+    if role:
+        statement = statement.where(ParseDecision.role == role)
+    statement = (
+        statement.order_by(ParseDecision.order_index)
+        .offset(offset)
+        .limit(size)
+    )
+    return list(session.exec(statement).all())
 
 
 def _require_analysis(session: SessionDep, analysis_id: uuid.UUID) -> None:

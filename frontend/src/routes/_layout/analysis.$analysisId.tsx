@@ -3,6 +3,7 @@ import { ArrowLeft, FileText, Loader2, Play, RefreshCw } from "lucide-react"
 
 import type { Analysis } from "@/client/types.gen"
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
+import { AuditView } from "@/components/Analysis/AuditView"
 import { FindingsTable } from "@/components/Analysis/FindingsTable"
 import { MappingView } from "@/components/Analysis/MappingView"
 import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
@@ -136,6 +137,15 @@ function AnalysisPage() {
         </CardHeader>
         <CardContent>
           <MappingView analysisId={analysisId} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">解析审计</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AuditView analysisId={analysisId} />
         </CardContent>
       </Card>
 

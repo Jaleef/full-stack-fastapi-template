@@ -14,6 +14,7 @@ from app.models import (
     AtomSource,
     DesignElement,
     Finding,
+    ParseDecision,
     RequirementUnit,
 )
 
@@ -163,6 +164,33 @@ def test_atom_sources(client: TestClient, session: Session) -> None:
     payload = response.json()
     assert len(payload) == 1
     assert payload[0]["span_text"] == "需求1"
+
+
+def test_parse_decisions(client: TestClient, session: Session) -> None:
+    """块判定支持角色过滤。"""
+    analysis_id = _seed(session)["analysis"].id
+    session.add(
+        ParseDecision(
+            analysis_id=analysis_id,
+            role="design",
+            block_index=1,
+            section_no="5.1",
+            text="模块设计",
+            verdict="element",
+            kind="module",
+            reason="规则识别",
+        )
+    )
+    session.commit()
+
+    response = client.get(
+        f"/api/v1/analyses/{analysis_id}/parse-decisions?role=design"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload) == 1
+    assert payload[0]["verdict"] == "element"
 
 
 def test_elements_filter(client: TestClient, session: Session) -> None:

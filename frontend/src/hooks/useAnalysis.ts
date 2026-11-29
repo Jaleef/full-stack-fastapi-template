@@ -9,6 +9,7 @@ import type {
   AtomicRequirement,
   Body_analyses_create_analysis,
   DesignElement,
+  ParseDecision,
   RequirementUnit,
 } from "@/client/types.gen"
 
@@ -171,6 +172,25 @@ export function useElements(analysisId: string) {
         path: { analysis_id: analysisId },
       })
       return (response.data ?? []) as DesignElement[]
+    },
+    enabled: Boolean(analysisId),
+  })
+}
+
+/** 获取块级解析判定（审计）。 */
+export function useParseDecisions(
+  analysisId: string,
+  role?: "requirements" | "design",
+) {
+  return useQuery({
+    queryKey: ["parse-decisions", analysisId, role ?? "all"],
+    queryFn: async () => {
+      const params = new URLSearchParams({ limit: "200" })
+      if (role) params.set("role", role)
+      const response = await client.get<ParseDecision[]>({
+        url: `/api/v1/analyses/${analysisId}/parse-decisions?${params.toString()}`,
+      })
+      return response.data ?? []
     },
     enabled: Boolean(analysisId),
   })

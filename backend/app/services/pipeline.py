@@ -205,6 +205,65 @@ def _to_finding(analysis_id: uuid.UUID, draft: FindingDraft) -> Finding:
     )
 
 
+def _build_decisions(
+    analysis_id: uuid.UUID,
+    requirement_pairs,
+    design_pairs,
+) -> list[ParseDecision]:
+    """为审计页生成规则层面的块判定。"""
+    decisions: list[ParseDecision] = []
+
+    for block, section in requirement_pairs:
+        is_requirement = (
+            block.kind == BlockKind.TABLE
+            and any(
+                row and row[0] and "需求描述" in row[0]
+                for row in (block.table or [])
+            )
+        )
+        decisions.append(
+            ParseDecision(
+                analysis_id=analysis_id,
+                role="requirements",
+                block_index=block.index,
+                section_no=section.number or None,
+                section_title=section.title or None,
+                text=block.text or "",
+                verdict="requirement" if is_requirement else "not_requirement",
+                kind="requirement" if is_requirement else None,
+                reason=(
+                    "需求描述表"
+                    if is_requirement
+                    else "页范围内非需求描述表"
+                ),
+                order_index=block.index,
+            )
+        )
+
+    for block, section in design_pairs:
+        kind = rule_kind(block, section.title)
+        decisions.append(
+            ParseDecision(
+                analysis_id=analysis_id,
+                role="design",
+                block_index=block.index,
+                section_no=section.number or None,
+                section_title=section.title or None,
+                text=block.text or "",
+                verdict="element" if kind else "not_element",
+                kind=kind.value if kind else None,
+                reason=(
+                    f"规则识别为 {kind.value}"
+                    if kind
+                    else "规则未识别为设计要素"
+                ),
+                order_index=block.index,
+            )
+        )
+
+    return decisions
+
+
 def _clear_results(session: Session, analysis_id: uuid.UUID) -> None:
     """清空上一次运行结果，保留上传文档。"""
     for model in (
@@ -336,6 +395,15 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         _update(session, analysis, 55, "design")
         elements = _read_elements(design_blocks, analysis_id)
         session.add_all(elements)
+        session.commit()
+
+        _update(session, analysis, 65, "audit")
+        decisions = _build_decisions(
+            analysis_id,
+            list(assign_sections(requirement_blocks)),
+            list(assign_sections(design_blocks)),
+        )
+        session.add_all(decisions)
         session.commit()
 
         _update(session, analysis, 75, "rules")
