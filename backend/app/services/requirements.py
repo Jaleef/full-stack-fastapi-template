@@ -25,6 +25,7 @@ from app.services.prompts import (
     REQUIREMENT_VERDICTS,
     build_atomize_messages,
     build_equivalence_messages,
+    build_requirement_extract_messages,
     build_requirement_judge_messages,
 )
 from app.services.retrieval import BM25FieldIndex, rrf_fuse
@@ -214,6 +215,106 @@ class AtomDraft(BaseModel):
     spans: list[str]
     kind: str
     note: str = ""
+
+
+@dataclass(slots=True)
+class BlockExtraction:
+    """一次调用返回的块判定与原需求原子。"""
+
+    index: int
+    text: str
+    verdict: str
+    kind: str | None
+    reason: str | None
+    confidence: float | None
+    atoms: list[AtomDraft]
+
+
+def judge_and_atomize(
+    client: LLMClient,
+    blocks: list[CandidateBlock],
+    batch_size: int = 6,
+) -> list[BlockExtraction]:
+    """一次 LLM 调用完成判定；requirement 直接返回原子。"""
+    if batch_size <= 0:
+        raise ValueError("batch_size 必须大于 0")
+    if not blocks:
+        return []
+
+    extractions: list[BlockExtraction] = []
+    for offset in range(0, len(blocks), batch_size):
+        batch = blocks[offset : offset + batch_size]
+        payload = {
+            "blocks": [
+                {
+                    "index": local_index,
+                    "text": block.block.text,
+                    "context": block.context,
+                }
+                for local_index, block in enumerate(batch)
+            ]
+        }
+        messages = build_requirement_extract_messages(payload)
+        response = client.chat_json(
+            messages[0]["content"],
+            messages[1]["content"],
+        )
+
+        items = response.get("results")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                local_index = int(item.get("index"))
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= local_index < len(batch):
+                continue
+
+            block = batch[local_index]
+            text = block.block.text
+            verdict = str(item.get("verdict") or "").strip().lower()
+            if verdict not in REQUIREMENT_VERDICTS:
+                continue
+
+            kind = item.get("kind")
+            if kind is not None:
+                kind = str(kind).strip().lower()
+                if kind not in REQUIREMENT_KINDS:
+                    kind = None
+
+            confidence = item.get("confidence")
+            if confidence is not None:
+                try:
+                    confidence = max(0.0, min(1.0, float(confidence)))
+                except (TypeError, ValueError):
+                    confidence = None
+
+            atoms: list[AtomDraft] = []
+            if verdict == "requirement":
+                atoms = _parse_atoms(
+                    {"atoms": item.get("atoms") or []},
+                    text,
+                )
+                if not atoms:
+                    atoms = [_fallback_atom(text)]
+
+            extractions.append(
+                BlockExtraction(
+                    index=offset + local_index,
+                    text=text,
+                    verdict=verdict,
+                    kind=kind,
+                    reason=str(item.get("reason") or "").strip() or None,
+                    confidence=confidence,
+                    atoms=atoms,
+                )
+            )
+
+    extractions.sort(key=lambda item: item.index)
+    return extractions
 
 
 def _fallback_atom(unit_text: str) -> AtomDraft:

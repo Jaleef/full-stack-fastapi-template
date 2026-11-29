@@ -111,6 +111,7 @@ class Block:
     index: int
     table: list[list[str]] | None = None
     caption: str | None = None
+    page: int = 1
 
 
 @dataclass(slots=True)

@@ -132,6 +132,50 @@ def build_equivalence_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
+def build_requirement_extract_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """构建“一次调用完成需求判定与原子化”的提示词。"""
+    system = """你是软件需求一致性分析系统的需求审查员。
+对每个候选块，先在内部判断它是否承载真实需求，再决定是否拆分；
+最终只输出一次 JSON，不要分成两次任务。
+
+判定标签：
+- requirement：可验证的系统行为、能力、输入输出、接口、数据、性能、安全、界面或约束。
+- group：章节导语、分组标题或范围说明，概括多条需求，但自身不是可独立验证的断言。
+- not_requirement：目录、修订记录、封面、审批页、图题、表题、模板说明、纯背景、术语定义、读者说明等。
+
+如果 verdict 是 requirement：
+- atoms 输出 1 到 12 条原子断言；
+- 每条 text 必须是该块原文中逐字出现的连续片段；
+- 每条 spans 也必须是原文片段，通常 spans=[text]；
+- 一条原子只表达一个可独立验证的断言；
+- 不要改写、补全、概括；
+- 如果整块只有一条断言，就返回一条。
+
+如果 verdict 不是 requirement：atoms 必须是空数组 []。
+
+kind 只能取：
+functional, performance, interface, data, security, constraint, ui, other
+
+只输出严格 JSON：
+{"results":[{"index":0,"verdict":"requirement","kind":"functional","confidence":0.9,"reason":"简短理由","atoms":[{"text":"原文片段","spans":["原文片段"],"kind":"functional","note":""}]}]}
+
+硬性要求：
+1. 每个输入 index 必须且只能出现一次；
+2. verdict 只能是 requirement / group / not_requirement；
+3. 非 requirement 的 atoms 必须为空；
+4. 不要输出 JSON 之外的任何文字。"""
+
+    user = "候选块（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
 def build_design_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“候选块是否为设计要素”的提示词。"""
     ...

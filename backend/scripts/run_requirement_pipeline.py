@@ -41,15 +41,14 @@ from app.services.llm import build_client, build_embedding_client
 from app.services.parsing import Profile, split_blocks
 from app.services.prompts import PROMPT_VERSION
 from app.services.requirements import (
+    Decision,
     apply_atom_merges,
     build_atoms,
     build_parse_decisions,
     confirm_equivalence,
-    fill_missing,
     find_merge_candidates,
-    judge_blocks,
+    judge_and_atomize,
     prepare_atoms_for_merge,
-    split_atoms,
 )
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -125,11 +124,25 @@ def main() -> int:
         if old_analyses:
             session.commit()
 
-        blocks = list(iter_blocks(sample))
+        page_start = settings.REQUIREMENT_PAGE_START
+        page_end = settings.REQUIREMENT_PAGE_END or None
+
+        blocks = list(
+            iter_blocks(
+                sample,
+                page_start=page_start,
+                page_end=page_end,
+            )
+        )
         candidates = split_blocks(
             blocks,
             DocRole.REQUIREMENTS,
             Profile(name="generic"),
+        )
+        logger.info(
+            "页范围：%s-%s",
+            page_start,
+            page_end if page_end is not None else "全部",
         )
         logger.info("样例：%s", sample.name)
         logger.info("块数：%d，候选：%d", len(blocks), len(candidates))
@@ -138,7 +151,12 @@ def main() -> int:
             title=f"需求解析演示 {datetime.now(UTC):%Y-%m-%d %H:%M}",
             status="running",
             progress=10,
-            stage="judging",
+            stage="extracting",
+            config={
+                "page_start": page_start,
+                "page_end": page_end,
+                "extract_batch_size": settings.EXTRACT_BATCH_SIZE,
+            },
             llm_enabled=settings.llm_enabled,
             model=settings.LLM_MODEL,
             prompt_version=PROMPT_VERSION,
@@ -166,12 +184,22 @@ def main() -> int:
         client = build_client(settings)
         embedder = build_embedding_client(settings)
 
-        logger.info("阶段 1/5：判定候选块")
-        decisions = fill_missing(
+        logger.info("阶段 1/3：判定 + 原子化（一次调用）")
+        extractions = judge_and_atomize(
             client,
             candidates,
-            judge_blocks(client, candidates, batch_size=12),
+            batch_size=settings.EXTRACT_BATCH_SIZE,
         )
+        decisions = [
+            Decision(
+                index=extraction.index,
+                verdict=extraction.verdict,
+                kind=extraction.kind,
+                reason=extraction.reason,
+                confidence=extraction.confidence,
+            )
+            for extraction in extractions
+        ]
         session.add_all(
             build_parse_decisions(
                 analysis.id,
@@ -181,16 +209,18 @@ def main() -> int:
             )
         )
         session.commit()
-        logger.info("判定：%d 条", len(decisions))
+        logger.info("判定：%d 条，提取：%d 块", len(decisions), len(extractions))
 
-        by_index = {decision.index: decision for decision in decisions}
+        extraction_by_index = {
+            extraction.index: extraction for extraction in extractions
+        }
         units: list[RequirementUnit] = []
-        unit_candidates = []
+        unit_extractions = []
         for index, candidate in enumerate(candidates):
-            decision = by_index.get(index)
+            extraction = extraction_by_index.get(index)
             if (
-                decision is None
-                or decision.verdict != "requirement"
+                extraction is None
+                or extraction.verdict != "requirement"
                 or not candidate.block.text.strip()
             ):
                 continue
@@ -202,51 +232,44 @@ def main() -> int:
                 section_title=candidate.section.title or None,
                 title=candidate.section.title or None,
                 description=candidate.block.text,
-                category=decision.kind,
-                judge_confidence=decision.confidence,
-                judge_reason=decision.reason,
+                category=extraction.kind,
+                judge_confidence=extraction.confidence,
+                judge_reason=extraction.reason,
                 order_index=len(units),
                 raw_text=candidate.block.text,
             )
             units.append(unit)
-            unit_candidates.append((unit, candidate, decision))
+            unit_extractions.append((unit, extraction))
 
         session.add_all(units)
         session.commit()
         logger.info("需求单元：%d", len(units))
 
-        logger.info("阶段 2/5：原子化")
+        logger.info("阶段 2/3：保存原子与来源")
         atoms: list[AtomicRequirement] = []
         atom_titles: dict = {}
-        for position, (unit, _candidate, _decision) in enumerate(
-            unit_candidates,
-            start=1,
-        ):
-            context = (
-                f"章节：{unit.section_no or ''} {unit.section_title or ''}".strip()
-            )
-            drafts = split_atoms(client, unit.raw_text, context)
-            unit_atoms, sources = build_atoms(unit, drafts)
+        for position, (unit, extraction) in enumerate(unit_extractions, start=1):
+            unit_atoms, sources = build_atoms(unit, extraction.atoms)
             save_atoms(session, unit_atoms, sources)
             atoms.extend(unit_atoms)
             for atom in unit_atoms:
                 atom_titles[atom.id] = unit.title or unit.section_title or ""
-            if position % 10 == 0:
-                logger.info("  已原子化 %d/%d", position, len(unit_candidates))
+            if position % 20 == 0:
+                logger.info("  已保存 %d/%d 个单元", position, len(unit_extractions))
 
         logger.info("原子：%d", len(atoms))
 
         if atoms:
-            logger.info("阶段 3/5：检索文本与向量")
+            logger.info("阶段 3/3：检索文本、向量与合并")
             prepare_atoms_for_merge(atoms, embedder, atom_titles)
             session.add_all(atoms)
             session.commit()
 
-            logger.info("阶段 4/5：合并候选")
-            pairs = find_merge_candidates(atoms, k=3)
+            logger.info("  合并候选")
+            pairs = find_merge_candidates(atoms, k=settings.MERGE_CANDIDATE_K)
             logger.info("候选对：%d", len(pairs))
 
-            logger.info("阶段 5/5：等价确认")
+            logger.info("  等价确认")
             confirmed = confirm_equivalence(client, atoms, pairs)
             logger.info("确认等价：%d", sum(confirmed))
 
@@ -298,6 +321,8 @@ def main() -> int:
         analysis.stage = "merged"
         analysis.finished_at = datetime.now(UTC)
         analysis.stats = {
+            "page_start": page_start,
+            "page_end": page_end,
             "blocks": len(blocks),
             "candidates": len(candidates),
             "decisions": decision_count,

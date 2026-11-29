@@ -41,6 +41,16 @@ class Settings(BaseSettings):
 
     CANDIDATE_K: int = 8
 
+    # 文档解析范围（按 Word 的分页标记估算，页码从 1 开始；结束页 0 表示不限制）
+    REQUIREMENT_PAGE_START: int = 1
+    REQUIREMENT_PAGE_END: int = 0
+    DESIGN_PAGE_START: int = 1
+    DESIGN_PAGE_END: int = 0
+    # 判定 + 原子化合并为一次调用时，每批候选块数量
+    EXTRACT_BATCH_SIZE: int = 6
+    # 每个原子参与等价确认的邻居数
+    MERGE_CANDIDATE_K: int = 3
+
     DATA_DIR: Path = BACKEND_DIR / "data"
     SAMPLE_DIR: Path = BACKEND_DIR / "samples"
 

@@ -35,31 +35,58 @@ def _iter_block_elements(parent: Any) -> Iterator[Any]:
             yield from _iter_block_elements(child)
 
 
-def iter_blocks(path: Path) -> Iterator[Block]:
-    """按文档顺序逐个产出段落、表题、图片和表格块。
+def iter_blocks(
+    path: Path,
+    page_start: int = 1,
+    page_end: int | None = None,
+) -> Iterator[Block]:
+    """按文档顺序逐个产出结构块，可按页范围过滤。
 
-    - 空段落跳过
-    - 只有图片没有文字的段落产出 IMAGE 块
-    - “表6-1 …”这类段落产出 CAPTION 块，并作为下一张表的 caption
-    - 表格产出 TABLE 块，行文本放在 block.table
+    页号来自 Word 写入的 ``w:lastRenderedPageBreak`` 标记；
+    没有标记的文档会全部落在第 1 页。
     """
     document = Document(str(path))
     index = 0
     previous: Block | None = None
+    page = 1
 
     for child in _iter_block_elements(document.element.body):
+        page_breaks = child.xpath(".//w:lastRenderedPageBreak")
+        if page_breaks:
+            page += len(page_breaks)
+
+        if page_end is not None and page > page_end:
+            continue
+        if page < page_start:
+            continue
+
         tag = child.tag.rsplit("}", 1)[-1]
         if tag == "p":
             text = normalize_cell(Paragraph(child, document).text)
             if not text:
                 if child.xpath(".//w:drawing") or child.xpath(".//w:pict"):
-                    block = Block(kind=BlockKind.IMAGE, text="", index=index)
+                    block = Block(
+                        kind=BlockKind.IMAGE,
+                        text="",
+                        index=index,
+                        page=page,
+                    )
                 else:
                     continue
             elif CAPTION_RE.match(text):
-                block = Block(kind=BlockKind.CAPTION, text=text, index=index)
+                block = Block(
+                    kind=BlockKind.CAPTION,
+                    text=text,
+                    index=index,
+                    page=page,
+                )
             else:
-                block = Block(kind=BlockKind.PARAGRAPH, text=text, index=index)
+                block = Block(
+                    kind=BlockKind.PARAGRAPH,
+                    text=text,
+                    index=index,
+                    page=page,
+                )
         elif tag == "tbl":
             rows = read_table(Table(child, document))
             if not rows:
@@ -70,6 +97,7 @@ def iter_blocks(path: Path) -> Iterator[Block]:
                 index=index,
                 table=rows,
                 caption=caption_for_table(previous),
+                page=page,
             )
         else:
             continue
