@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     EXTRACT_BATCH_SIZE: int = 6
     # 每个原子参与等价确认的邻居数
     MERGE_CANDIDATE_K: int = 3
+    # 是否在解析流水线中执行“相似原子合并”
+    ENABLE_ATOM_MERGE: bool = False
 
     DATA_DIR: Path = BACKEND_DIR / "data"
     SAMPLE_DIR: Path = BACKEND_DIR / "samples"

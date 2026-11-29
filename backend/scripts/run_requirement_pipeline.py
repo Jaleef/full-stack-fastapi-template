@@ -259,27 +259,36 @@ def main() -> int:
 
         logger.info("原子：%d", len(atoms))
 
+        pairs = []
+        confirmed: list[bool] = []
         if atoms:
-            logger.info("阶段 3/3：检索文本、向量与合并")
+            logger.info("阶段 3/3：检索文本与向量")
             prepare_atoms_for_merge(atoms, embedder, atom_titles)
             session.add_all(atoms)
             session.commit()
 
-            logger.info("  合并候选")
-            pairs = find_merge_candidates(atoms, k=settings.MERGE_CANDIDATE_K)
-            logger.info("候选对：%d", len(pairs))
+            if settings.ENABLE_ATOM_MERGE:
+                logger.info("  合并候选")
+                pairs = find_merge_candidates(
+                    atoms,
+                    k=settings.MERGE_CANDIDATE_K,
+                )
+                logger.info("候选对：%d", len(pairs))
 
-            logger.info("  等价确认")
-            confirmed = confirm_equivalence(client, atoms, pairs)
-            logger.info("确认等价：%d", sum(confirmed))
+                logger.info("  等价确认")
+                confirmed = confirm_equivalence(client, atoms, pairs)
+                logger.info("确认等价：%d", sum(confirmed))
 
-            survivors = apply_atom_merges(
-                session,
-                atoms,
-                pairs,
-                confirmed,
-            )
-            logger.info("合并后原子：%d", len(survivors))
+                survivors = apply_atom_merges(
+                    session,
+                    atoms,
+                    pairs,
+                    confirmed,
+                )
+                logger.info("合并后原子：%d", len(survivors))
+            else:
+                logger.info("  已跳过原子合并（ENABLE_ATOM_MERGE=false）")
+                survivors = list(atoms)
         else:
             survivors = []
 
@@ -329,8 +338,9 @@ def main() -> int:
             "units": unit_count,
             "atoms": atom_count,
             "atom_sources": source_count,
-            "merge_pairs": len(pairs) if atoms else 0,
-            "merged_equivalent": sum(confirmed) if atoms else 0,
+            "merge_enabled": settings.ENABLE_ATOM_MERGE,
+            "merge_pairs": len(pairs),
+            "merged_equivalent": sum(confirmed),
             "elapsed_seconds": elapsed,
         }
         session.add(analysis)
