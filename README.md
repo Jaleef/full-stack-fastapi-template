@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **F2（编号/父级规则）**，F1 已完成规则框架。
+当前进行到 **F3（完整性/规范规则）**，F2 已完成编号与父级规则。

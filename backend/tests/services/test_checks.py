@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from app.domain import Dimension, Severity
+from app.models import RequirementUnit
 from app.services.checks import (
     RULES,
     FindingDraft,
+    RuleContext,
+    check_parent_cross,
+    check_parent_missing,
+    check_unit_id_duplicates,
     make_fingerprint,
+    register_builtin_rules,
     register_rule,
     run_rules,
 )
@@ -95,3 +103,89 @@ def test_duplicate_evidence_is_merged() -> None:
     assert len(findings) == 1
     assert len(findings[0].evidence) == 2
     assert findings[0].unit_refs == ["REQ-1"]
+
+
+def _unit(
+    external_id: str,
+    *,
+    parent_external_id: str | None = None,
+    domain: str | None = None,
+    order_index: int = 0,
+    unit_key: str | None = None,
+) -> RequirementUnit:
+    """构造一个需求单元。"""
+    return RequirementUnit(
+        analysis_id=uuid.uuid4(),
+        unit_key=unit_key or f"unit-{external_id}",
+        external_id=external_id,
+        parent_external_id=parent_external_id,
+        domain=domain,
+        section_no="3.3",
+        raw_text="需求描述",
+        order_index=order_index,
+    )
+
+
+def test_parent_self_13_hits_via_run_rules() -> None:
+    """13 个自引用单元应命中 13 条问题。"""
+    units = [
+        _unit(f"REQ-{index}", parent_external_id=f"REQ-{index}")
+        for index in range(13)
+    ]
+    register_builtin_rules()
+
+    findings = run_rules(RuleContext(units=units))
+
+    assert len(findings) == 13
+    assert all(item.code == "RQ-PARENT-SELF" for item in findings)
+
+
+def test_unit_id_duplicates() -> None:
+    """重复需求编号应聚成一条问题。"""
+    context = RuleContext(
+        units=[
+            _unit("REQ-1", unit_key="u1"),
+            _unit("REQ-1", unit_key="u2"),
+            _unit("REQ-2", unit_key="u3"),
+        ]
+    )
+
+    findings = check_unit_id_duplicates(context)
+
+    assert len(findings) == 1
+    assert findings[0].unit_refs == ["u1", "u2"]
+
+
+def test_parent_missing() -> None:
+    """父需求编号不存在应命中。"""
+    context = RuleContext(
+        units=[_unit("REQ-1", parent_external_id="REQ-404")]
+    )
+
+    findings = check_parent_missing(context)
+
+    assert len(findings) == 1
+    assert findings[0].code == "RQ-PARENT-MISSING"
+
+
+def test_parent_cross_domain() -> None:
+    """跨域父子关系应命中。"""
+    parent = _unit(
+        "REQ-1",
+        domain="平台",
+        order_index=2,
+        unit_key="u1",
+    )
+    child = _unit(
+        "REQ-2",
+        parent_external_id="REQ-1",
+        domain="降水仪",
+        order_index=1,
+        unit_key="u2",
+    )
+
+    findings = check_parent_cross(RuleContext(units=[parent, child]))
+
+    assert len(findings) == 1
+    assert "跨域" in (findings[0].detail or "")
+    assert "前向引用" in (findings[0].detail or "")

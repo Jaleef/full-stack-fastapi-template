@@ -9,6 +9,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain import Dimension, Severity
+from app.models import DesignElement, RequirementUnit
+
+
+@dataclass(slots=True)
+class RuleContext:
+    """规则执行所需的文档对象。"""
+
+    units: list[RequirementUnit] = field(default_factory=list)
+    elements: list[DesignElement] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -114,24 +123,152 @@ def run_rules(context: Any) -> list[FindingDraft]:
     return findings
 
 
-def check_unit_id_duplicates(context: Any) -> list[Any]:
+def check_unit_id_duplicates(context: Any) -> list[FindingDraft]:
     """检查需求编号重复。"""
-    ...
+    units = getattr(context, "units", [])
+    by_external: dict[str, list[RequirementUnit]] = {}
+    for unit in units:
+        if unit.external_id:
+            by_external.setdefault(unit.external_id, []).append(unit)
+
+    findings: list[FindingDraft] = []
+    for external_id, group in by_external.items():
+        if len(group) < 2:
+            continue
+        findings.append(
+            FindingDraft(
+                code="RQ-ID-DUPLICATE",
+                dimension=Dimension.TRACEABILITY,
+                severity=Severity.MAJOR,
+                title=f"需求编号重复：{external_id}",
+                detail=f"编号 {external_id} 被 {len(group)} 个需求单元使用。",
+                unit_refs=[unit.unit_key for unit in group],
+                evidence=[
+                    {
+                        "unit_key": unit.unit_key,
+                        "external_id": external_id,
+                        "section_no": unit.section_no,
+                    }
+                    for unit in group
+                ],
+            )
+        )
+    return findings
 
 
-def check_parent_self(context: Any) -> list[Any]:
+def check_parent_self(context: Any) -> list[FindingDraft]:
     """检查父需求编号指向自身。"""
-    ...
+    findings: list[FindingDraft] = []
+    for unit in getattr(context, "units", []):
+        if (
+            unit.external_id
+            and unit.parent_external_id
+            and unit.external_id == unit.parent_external_id
+        ):
+            findings.append(
+                FindingDraft(
+                    code="RQ-PARENT-SELF",
+                    dimension=Dimension.TRACEABILITY,
+                    severity=Severity.MAJOR,
+                    title=f"父需求指向自身：{unit.external_id}",
+                    detail=f"需求 {unit.external_id} 的父需求编号与自身相同。",
+                    unit_refs=[unit.external_id],
+                    evidence=[
+                        {
+                            "unit_key": unit.unit_key,
+                            "external_id": unit.external_id,
+                            "parent_external_id": unit.parent_external_id,
+                            "section_no": unit.section_no,
+                        }
+                    ],
+                )
+            )
+    return findings
 
 
-def check_parent_missing(context: Any) -> list[Any]:
+def check_parent_missing(context: Any) -> list[FindingDraft]:
     """检查父需求编号不存在。"""
-    ...
+    units = getattr(context, "units", [])
+    known = {
+        unit.external_id
+        for unit in units
+        if unit.external_id
+    }
+    findings: list[FindingDraft] = []
+    for unit in units:
+        parent = unit.parent_external_id
+        if not parent or parent in known:
+            continue
+        findings.append(
+            FindingDraft(
+                code="RQ-PARENT-MISSING",
+                dimension=Dimension.TRACEABILITY,
+                severity=Severity.MAJOR,
+                title=f"父需求不存在：{parent}",
+                detail=f"需求 {unit.external_id or unit.unit_key} 引用了不存在的父需求 {parent}。",
+                unit_refs=[unit.external_id or unit.unit_key],
+                evidence=[
+                    {
+                        "unit_key": unit.unit_key,
+                        "external_id": unit.external_id,
+                        "parent_external_id": parent,
+                        "section_no": unit.section_no,
+                    }
+                ],
+            )
+        )
+    return findings
 
 
-def check_parent_cross(context: Any) -> list[Any]:
+def check_parent_cross(context: Any) -> list[FindingDraft]:
     """检查父需求跨域或前向引用。"""
-    ...
+    units = getattr(context, "units", [])
+    by_external = {
+        unit.external_id: unit
+        for unit in units
+        if unit.external_id
+    }
+    findings: list[FindingDraft] = []
+
+    for unit in units:
+        parent_id = unit.parent_external_id
+        if not parent_id or parent_id == unit.external_id:
+            continue
+        parent = by_external.get(parent_id)
+        if parent is None:
+            continue
+
+        reasons: list[str] = []
+        if (
+            unit.domain
+            and parent.domain
+            and unit.domain != parent.domain
+        ):
+            reasons.append(f"跨域：{unit.domain} -> {parent.domain}")
+        if parent.order_index > unit.order_index:
+            reasons.append("父需求出现在子需求之后（前向引用）")
+        if not reasons:
+            continue
+
+        findings.append(
+            FindingDraft(
+                code="RQ-PARENT-CROSS",
+                dimension=Dimension.TRACEABILITY,
+                severity=Severity.MINOR,
+                title=f"父需求关系异常：{unit.external_id or unit.unit_key}",
+                detail="；".join(reasons),
+                unit_refs=[unit.external_id or unit.unit_key],
+                evidence=[
+                    {
+                        "unit_key": unit.unit_key,
+                        "external_id": unit.external_id,
+                        "parent_external_id": parent_id,
+                        "section_no": unit.section_no,
+                    }
+                ],
+            )
+        )
+    return findings
 
 
 def check_empty_sections(context: Any) -> list[Any]:
@@ -187,3 +324,29 @@ def check_perf_mismatch(context: Any) -> list[Any]:
 def check_data_tables_missing(context: Any) -> list[Any]:
     """检查需求中的数据表在设计里缺失。"""
     ...
+
+
+BUILTIN_RULES = (
+    ("RQ-ID-DUPLICATE", Dimension.TRACEABILITY, Severity.MAJOR, check_unit_id_duplicates),
+    ("RQ-PARENT-SELF", Dimension.TRACEABILITY, Severity.MAJOR, check_parent_self),
+    ("RQ-PARENT-MISSING", Dimension.TRACEABILITY, Severity.MAJOR, check_parent_missing),
+    ("RQ-PARENT-CROSS", Dimension.TRACEABILITY, Severity.MINOR, check_parent_cross),
+)
+
+
+def register_builtin_rules() -> None:
+    """注册 F2 的编号/父级规则。"""
+    existing = {rule.func for rule in RULES}
+    for code, dimension, severity, func in BUILTIN_RULES:
+        if func not in existing:
+            RULES.append(
+                Rule(
+                    code=code,
+                    dimension=dimension,
+                    severity=severity,
+                    func=func,
+                )
+            )
+
+
+register_builtin_rules()
