@@ -27,6 +27,21 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", "", text or "")
 
 
+def _match_alias(
+    label: str,
+    aliases: dict[str, tuple[str, ...]],
+) -> str | None:
+    """先精确匹配别名，再退回包含匹配。"""
+    normalized = _norm(label)
+    for key, names in aliases.items():
+        if normalized in names:
+            return key
+    for key, names in aliases.items():
+        if any(name in normalized for name in names):
+            return key
+    return None
+
+
 def rule_kind(
     block: Block,
     section_title: str = "",
@@ -261,14 +276,7 @@ def extract_module(
         label = _norm(row[0])
         value = "\n".join(part for part in row[1:] if part).strip()
         if label:
-            matched = next(
-                (
-                    key
-                    for key, names in aliases.items()
-                    if any(name == label or name in label for name in names)
-                ),
-                None,
-            )
+            matched = _match_alias(label, aliases)
             if matched is not None:
                 if value:
                     fields[matched] = (
@@ -350,17 +358,7 @@ def extract_data_table(
     columns: dict[str, int] = {}
     for position, label in enumerate(header):
         normalized = _norm(label)
-        matched = next(
-            (
-                key
-                for key, names in DATA_FIELD_ALIASES.items()
-                if any(
-                    name == normalized or name in normalized
-                    for name in names
-                )
-            ),
-            None,
-        )
+        matched = _match_alias(normalized, DATA_FIELD_ALIASES)
         if matched is not None and matched not in columns:
             columns[matched] = position
 

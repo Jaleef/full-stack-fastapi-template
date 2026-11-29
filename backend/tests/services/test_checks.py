@@ -6,12 +6,16 @@ import uuid
 
 import pytest
 
-from app.domain import Dimension, Severity
-from app.models import RequirementUnit
+from app.domain import DesignKind, Dimension, Heading, Severity
+from app.models import DesignElement, RequirementUnit
 from app.services.checks import (
     RULES,
     FindingDraft,
     RuleContext,
+    check_caption_mismatch,
+    check_element_code_duplicates,
+    check_empty_sections,
+    check_missing_fields,
     check_parent_cross,
     check_parent_missing,
     check_unit_id_duplicates,
@@ -112,6 +116,7 @@ def _unit(
     domain: str | None = None,
     order_index: int = 0,
     unit_key: str | None = None,
+    section_no: str = "3.3",
 ) -> RequirementUnit:
     """构造一个需求单元。"""
     return RequirementUnit(
@@ -120,7 +125,7 @@ def _unit(
         external_id=external_id,
         parent_external_id=parent_external_id,
         domain=domain,
-        section_no="3.3",
+        section_no=section_no,
         raw_text="需求描述",
         order_index=order_index,
     )
@@ -189,3 +194,86 @@ def test_parent_cross_domain() -> None:
     assert len(findings) == 1
     assert "跨域" in (findings[0].detail or "")
     assert "前向引用" in (findings[0].detail or "")
+
+
+def _element(
+    code: str,
+    *,
+    name: str = "模型更新",
+    caption: str | None = None,
+    description: str | None = "模型更新功能",
+) -> DesignElement:
+    """构造一个模块设计要素。"""
+    return DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key=f"module:{code}",
+        kind=DesignKind.MODULE.value,
+        code=code,
+        name=name,
+        caption=caption,
+        description=description,
+        interface="interface()",
+        input="输入",
+        output="输出",
+    )
+
+
+def test_missing_fields_sys1() -> None:
+    """SYS-1 缺少性能/约束字段应命中。"""
+    context = RuleContext(elements=[_element("SYS-1")])
+
+    findings = check_missing_fields(context)
+
+    assert len(findings) == 1
+    assert "SYS-1" in findings[0].title
+    assert "performance" in (findings[0].detail or "")
+    assert "constraints" in (findings[0].detail or "")
+
+
+def test_empty_section() -> None:
+    """有标题但没有单元的章节应命中。"""
+    context = RuleContext(
+        units=[
+            _unit("REQ-1", unit_key="u1", section_no="5.1.1"),
+        ],
+        headings=[
+            Heading(number="5.1", title="模块设计", level=2),
+            Heading(number="5.9", title="空章节", level=2),
+        ],
+    )
+
+    findings = check_empty_sections(context)
+
+    assert len(findings) == 1
+    assert "5.9" in findings[0].title
+
+
+def test_element_code_duplicates() -> None:
+    """设计要素编号重复应命中。"""
+    context = RuleContext(
+        elements=[_element("SYS-1"), _element("SYS-1")]
+    )
+
+    findings = check_element_code_duplicates(context)
+
+    assert len(findings) == 1
+    assert len(findings[0].element_refs) == 2
+
+
+def test_caption_mismatch_table_5_61() -> None:
+    """表5-61 表题与要素名称不一致应命中。"""
+    context = RuleContext(
+        elements=[
+            _element(
+                "SYS-1",
+                name="用户信息表",
+                caption="表5-61 登录信息表",
+                description="用户信息表",
+            )
+        ]
+    )
+
+    findings = check_caption_mismatch(context)
+
+    assert len(findings) == 1
+    assert "表5-61" in (findings[0].detail or "")

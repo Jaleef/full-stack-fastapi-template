@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.domain import Dimension, Severity
+from app.domain import DesignKind, Dimension, Heading, Severity
 from app.models import DesignElement, RequirementUnit
 
 
@@ -18,6 +19,7 @@ class RuleContext:
 
     units: list[RequirementUnit] = field(default_factory=list)
     elements: list[DesignElement] = field(default_factory=list)
+    headings: list[Heading] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -50,6 +52,11 @@ class Rule:
 
 
 RULES: list[Rule] = []
+
+
+def _norm(text: str) -> str:
+    """去掉空白，便于表题与名称比较。"""
+    return re.sub(r"\s+", "", text or "")
 
 
 def register_rule(
@@ -271,24 +278,180 @@ def check_parent_cross(context: Any) -> list[FindingDraft]:
     return findings
 
 
-def check_empty_sections(context: Any) -> list[Any]:
+def check_empty_sections(context: Any) -> list[FindingDraft]:
     """检查有标题但没有需求单元的章节。"""
-    ...
+    units = getattr(context, "units", [])
+    headings = getattr(context, "headings", [])
+    findings: list[FindingDraft] = []
+
+    for heading in headings:
+        if heading.level < 2:
+            continue
+        prefix = heading.number
+        has_unit = any(
+            unit.section_no
+            and (
+                unit.section_no == prefix
+                or unit.section_no.startswith(f"{prefix}.")
+            )
+            for unit in units
+        )
+        if has_unit:
+            continue
+        findings.append(
+            FindingDraft(
+                code="RQ-SECTION-EMPTY",
+                dimension=Dimension.COMPLETENESS,
+                severity=Severity.MINOR,
+                title=f"空章节：{heading.number} {heading.title}",
+                detail="该章节有标题，但没有需求单元。",
+                evidence=[
+                    {
+                        "section_no": heading.number,
+                        "section_title": heading.title,
+                    }
+                ],
+            )
+        )
+
+    return findings
 
 
-def check_missing_fields(context: Any) -> list[Any]:
+def check_missing_fields(context: Any) -> list[FindingDraft]:
     """检查设计要素缺少关键字段。"""
-    ...
+    required: dict[str, tuple[str, ...]] = {
+        DesignKind.MODULE.value: (
+            "name",
+            "description",
+            "interface",
+            "input",
+            "output",
+            "performance",
+            "constraints",
+        ),
+        DesignKind.SUBMODULE.value: (
+            "name",
+            "description",
+            "interface",
+            "input",
+            "output",
+            "performance",
+            "constraints",
+        ),
+        DesignKind.DATA_TABLE.value: ("fields",),
+        DesignKind.CONSTRAINT.value: ("constraints",),
+        DesignKind.PAGE.value: ("description",),
+        DesignKind.INTERFACE.value: ("interface",),
+        DesignKind.NFR.value: ("description",),
+    }
+    findings: list[FindingDraft] = []
+
+    for element in getattr(context, "elements", []):
+        fields = required.get(element.kind)
+        if not fields:
+            continue
+        missing = [
+            field
+            for field in fields
+            if not getattr(element, field, None)
+        ]
+        if not missing:
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-FIELD-MISSING",
+                dimension=Dimension.COMPLETENESS,
+                severity=Severity.MINOR,
+                title=f"设计要素字段缺失：{element.code or element.name}",
+                detail="缺少字段：" + "、".join(missing),
+                element_refs=[element.element_key],
+                evidence=[
+                    {
+                        "element_key": element.element_key,
+                        "name": element.name,
+                        "missing": missing,
+                    }
+                ],
+            )
+        )
+
+    return findings
 
 
-def check_element_code_duplicates(context: Any) -> list[Any]:
+def check_element_code_duplicates(context: Any) -> list[FindingDraft]:
     """检查设计要素编号重复。"""
-    ...
+    by_code: dict[str, list[DesignElement]] = {}
+    for element in getattr(context, "elements", []):
+        if element.code:
+            by_code.setdefault(element.code, []).append(element)
+
+    findings: list[FindingDraft] = []
+    for code, group in by_code.items():
+        if len(group) < 2:
+            continue
+        findings.append(
+            FindingDraft(
+                code="DS-CODE-DUPLICATE",
+                dimension=Dimension.TRACEABILITY,
+                severity=Severity.MAJOR,
+                title=f"设计要素编号重复：{code}",
+                detail=f"编号 {code} 被 {len(group)} 个设计要素使用。",
+                element_refs=[element.element_key for element in group],
+                evidence=[
+                    {
+                        "element_key": element.element_key,
+                        "name": element.name,
+                        "section_no": element.section_no,
+                    }
+                    for element in group
+                ],
+            )
+        )
+    return findings
 
 
-def check_caption_mismatch(context: Any) -> list[Any]:
+def check_caption_mismatch(context: Any) -> list[FindingDraft]:
     """检查表题与要素名称或描述不一致。"""
-    ...
+    findings: list[FindingDraft] = []
+    for element in getattr(context, "elements", []):
+        caption = (element.caption or "").strip()
+        if not caption:
+            continue
+        core = re.sub(
+            r"^表\s*[0-9]+(?:[.\-][0-9]+)*[.、\s]*",
+            "",
+            caption,
+        ).strip()
+        if not core:
+            continue
+
+        name = _norm(element.name)
+        description = _norm(element.description or "")
+        caption_norm = _norm(core)
+        if (
+            name
+            and name not in caption_norm
+            and caption_norm not in name
+            and caption_norm not in description
+        ):
+            findings.append(
+                FindingDraft(
+                    code="DS-CAPTION-MISMATCH",
+                    dimension=Dimension.COMPLETENESS,
+                    severity=Severity.MINOR,
+                    title=f"表题与要素不一致：{element.name}",
+                    detail=f"表题“{caption}”与要素“{element.name}”不一致。",
+                    element_refs=[element.element_key],
+                    evidence=[
+                        {
+                            "element_key": element.element_key,
+                            "caption": caption,
+                            "name": element.name,
+                        }
+                    ],
+                )
+            )
+    return findings
 
 
 def check_version_refs(context: Any) -> list[Any]:
@@ -331,6 +494,10 @@ BUILTIN_RULES = (
     ("RQ-PARENT-SELF", Dimension.TRACEABILITY, Severity.MAJOR, check_parent_self),
     ("RQ-PARENT-MISSING", Dimension.TRACEABILITY, Severity.MAJOR, check_parent_missing),
     ("RQ-PARENT-CROSS", Dimension.TRACEABILITY, Severity.MINOR, check_parent_cross),
+    ("RQ-SECTION-EMPTY", Dimension.COMPLETENESS, Severity.MINOR, check_empty_sections),
+    ("DS-FIELD-MISSING", Dimension.COMPLETENESS, Severity.MINOR, check_missing_fields),
+    ("DS-CODE-DUPLICATE", Dimension.TRACEABILITY, Severity.MAJOR, check_element_code_duplicates),
+    ("DS-CAPTION-MISMATCH", Dimension.COMPLETENESS, Severity.MINOR, check_caption_mismatch),
 )
 
 
