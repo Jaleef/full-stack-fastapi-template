@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from sqlmodel import select
 
-from app.crud import save_decisions
+from app.crud import save_atoms, save_decisions, save_units
 from app.domain import Block, BlockKind, CandidateBlock, DocRole, Section
-from app.models import Analysis, ParseDecision
+from app.models import (
+    Analysis,
+    AtomicRequirement,
+    AtomSource,
+    ParseDecision,
+    RequirementUnit,
+)
 from app.services.docx_reader import iter_blocks
 from app.services.parsing import Profile, split_blocks
 from app.services.prompts import (
@@ -26,6 +33,7 @@ from app.services.requirements import (
     _fallback_atom,
     _parse_atoms,
     _parse_decisions,
+    build_atoms,
     build_parse_decisions,
     dedupe_atoms,
     fill_missing,
@@ -444,3 +452,87 @@ def test_fallback_atom_and_empty_unit(real_llm) -> None:
     assert atom.spans == [unit_text]
     assert atom.note == "0 原子兜底"
     assert split_atoms(real_llm, "   ", "章节：3.1") == []
+
+
+def test_build_atoms_and_save_sources(session) -> None:
+    """原子与 atom_source 应一起落库，span 必须来自原文。"""
+    analysis = Analysis(title="D5 原子落库")
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    unit_text = (
+        "系统应支持用户登录。"
+        "登录失败时应提示错误信息。"
+        "系统应记录登录日志。"
+    )
+    unit = RequirementUnit(
+        analysis_id=analysis.id,
+        unit_key="u1",
+        title="登录需求",
+        raw_text=unit_text,
+    )
+    save_units(session, [unit])
+
+    drafts = [
+        AtomDraft(
+            text="系统应支持用户登录。",
+            spans=["系统应支持用户登录。"],
+            kind="functional",
+        ),
+        AtomDraft(
+            text="登录失败时应提示错误信息。",
+            spans=["登录失败时应提示错误信息。"],
+            kind="functional",
+        ),
+        AtomDraft(
+            text="系统应记录登录日志。",
+            spans=["系统应记录登录日志。"],
+            kind="functional",
+        ),
+    ]
+    atoms, sources = build_atoms(unit, drafts)
+
+    assert len(atoms) == 3
+    assert len(sources) == 3
+    assert all(atom.text in unit_text for atom in atoms)
+    assert all(source.span_text in unit_text for source in sources)
+    assert all(source.unit_id == unit.id for source in sources)
+    assert [source.seq for source in sources] == [0, 1, 2]
+
+    save_atoms(session, atoms, sources)
+
+    saved_atoms = session.exec(select(AtomicRequirement)).all()
+    saved_sources = session.exec(select(AtomSource)).all()
+    assert len(saved_atoms) == 3
+    assert len(saved_sources) == 3
+    assert {source.atom_id for source in saved_sources} == {
+        atom.id for atom in saved_atoms
+    }
+
+
+def test_build_atoms_skips_non_source_text() -> None:
+    """不在原文中的原子不应生成落库行。"""
+    unit = RequirementUnit(
+        analysis_id=uuid.uuid4(),
+        unit_key="u1",
+        raw_text="系统应支持用户登录。",
+    )
+    drafts = [
+        AtomDraft(
+            text="改写后的句子",
+            spans=["改写后的句子"],
+            kind="functional",
+        ),
+        AtomDraft(
+            text="系统应支持用户登录。",
+            spans=["系统应支持用户登录。"],
+            kind="functional",
+        ),
+    ]
+
+    atoms, sources = build_atoms(unit, drafts)
+
+    assert len(atoms) == 1
+    assert atoms[0].text == "系统应支持用户登录。"
+    assert sources[0].span_text in unit.raw_text

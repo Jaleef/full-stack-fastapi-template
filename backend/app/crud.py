@@ -15,6 +15,7 @@ from app.models import (
     AnalysisDocument,
     AtomicRequirement,
     AtomMapping,
+    AtomSource,
     DesignElement,
     Finding,
     LlmCache,
@@ -61,12 +62,25 @@ def save_decisions(session: Session, decisions: list[ParseDecision]) -> None:
 
 def save_units(session: Session, units: list[RequirementUnit]) -> None:
     """保存需求单元。"""
-    ...
+    if not units:
+        return
+    session.add_all(units)
+    session.commit()
 
 
-def save_atoms(session: Session, atoms: list[AtomicRequirement]) -> None:
+def save_atoms(
+    session: Session,
+    atoms: list[AtomicRequirement],
+    sources: list[AtomSource] | None = None,
+) -> None:
     """保存原子需求及其来源。"""
-    ...
+    if not atoms:
+        return
+    session.add_all(atoms)
+    session.flush()
+    if sources:
+        session.add_all(sources)
+    session.commit()
 
 
 def save_elements(session: Session, elements: list[DesignElement]) -> None:

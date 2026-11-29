@@ -9,7 +9,12 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from app.domain import CandidateBlock, DocRole
-from app.models import AtomicRequirement, ParseDecision
+from app.models import (
+    AtomicRequirement,
+    AtomSource,
+    ParseDecision,
+    RequirementUnit,
+)
 from app.services.llm import LLMClient
 from app.services.prompts import (
     REQUIREMENT_KINDS,
@@ -231,7 +236,7 @@ def _parse_atoms(response: dict, unit_text: str) -> list[AtomDraft]:
             continue
 
         raw_spans = item.get("spans")
-            
+
         spans = (
             [str(span).strip() for span in raw_spans if str(span).strip()]
             if isinstance(raw_spans, list)
@@ -295,6 +300,45 @@ def dedupe_atoms(drafts: list[AtomDraft]) -> list[AtomDraft]:
         result.append(draft)
 
     return result
+
+
+def build_atoms(
+    unit: RequirementUnit,
+    drafts: list[AtomDraft],
+) -> tuple[list[AtomicRequirement], list[AtomSource]]:
+    """把原子草稿转成 atomic_requirement 与 atom_source 行。"""
+    source_text = unit.raw_text or unit.description or ""
+    atoms: list[AtomicRequirement] = []
+    sources: list[AtomSource] = []
+
+    for draft in dedupe_atoms(drafts):
+        if not draft.text or draft.text not in source_text:
+            continue
+
+        spans = validate_spans(draft, source_text)
+        if not spans:
+            continue
+
+        seq = len(atoms)
+        atom = AtomicRequirement(
+            analysis_id=unit.analysis_id,
+            text=draft.text,
+            search_text=draft.text,
+            kind=draft.kind,
+            variant_count=1,
+            order_index=seq,
+        )
+        atoms.append(atom)
+        sources.append(
+            AtomSource(
+                atom_id=atom.id,
+                unit_id=unit.id,
+                seq=seq,
+                span_text=spans[0],
+            )
+        )
+
+    return atoms, sources
 
 
 @dataclass(slots=True)

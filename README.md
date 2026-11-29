@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **D5（原子落库）**，之后是 D6–D8（合并候选、等价确认、合并）。
+当前进行到 **D6（合并候选）**，之后是 D7–D8（等价确认、合并）。
