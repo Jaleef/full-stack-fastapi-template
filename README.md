@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **G4（查询接口）**，G3 已完成配置重解析。
+当前进行到 **G5（状态与复核）**，G4 已完成查询接口。

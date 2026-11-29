@@ -27,6 +27,7 @@ from app.models import (
     AnalysisDocument,
     AtomicRequirement,
     AtomMapping,
+    AtomSource,
     DesignElement,
     Finding,
     ParseDecision,
@@ -440,20 +441,62 @@ def list_parse_decisions(
     ...
 
 
+def _require_analysis(session: SessionDep, analysis_id: uuid.UUID) -> None:
+    """确认分析存在。"""
+    if session.get(Analysis, analysis_id) is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+
+
+def _page(skip: int, limit: int) -> tuple[int, int]:
+    """限制分页参数。"""
+    return max(0, skip), min(max(1, limit), 200)
+
+
 @router.get("/{analysis_id}/units", response_model=list[RequirementUnit])
 def list_units(
-    session: SessionDep, analysis_id: uuid.UUID, uncovered: bool = False
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+    uncovered: bool = False,
+    skip: int = 0,
+    limit: int = 100,
 ) -> list[RequirementUnit]:
     """返回需求单元。"""
-    ...
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = (
+        select(RequirementUnit)
+        .where(RequirementUnit.analysis_id == analysis_id)
+        .order_by(RequirementUnit.order_index)
+        .offset(offset)
+        .limit(size)
+    )
+    if uncovered:
+        statement = statement.where(
+            RequirementUnit.id.not_in(select(AtomSource.unit_id))
+        )
+    return list(session.exec(statement).all())
 
 
 @router.get("/{analysis_id}/atoms", response_model=list[AtomicRequirement])
 def list_atoms(
-    session: SessionDep, analysis_id: uuid.UUID, with_sources: bool = False
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+    with_sources: bool = False,
+    skip: int = 0,
+    limit: int = 100,
 ) -> list[AtomicRequirement]:
     """返回合并后的原子需求。"""
-    ...
+    _ = with_sources
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = (
+        select(AtomicRequirement)
+        .where(AtomicRequirement.analysis_id == analysis_id)
+        .order_by(AtomicRequirement.order_index)
+        .offset(offset)
+        .limit(size)
+    )
+    return list(session.exec(statement).all())
 
 
 @router.get("/{analysis_id}/elements", response_model=list[DesignElement])
@@ -462,9 +505,25 @@ def list_elements(
     analysis_id: uuid.UUID,
     kind: str | None = None,
     domain: str | None = None,
+    skip: int = 0,
+    limit: int = 100,
 ) -> list[DesignElement]:
     """返回设计要素。"""
-    ...
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = select(DesignElement).where(
+        DesignElement.analysis_id == analysis_id
+    )
+    if kind:
+        statement = statement.where(DesignElement.kind == kind)
+    if domain:
+        statement = statement.where(DesignElement.domain == domain)
+    statement = (
+        statement.order_by(DesignElement.order_index)
+        .offset(offset)
+        .limit(size)
+    )
+    return list(session.exec(statement).all())
 
 
 @router.get("/{analysis_id}/mappings", response_model=list[AtomMapping])
@@ -473,9 +532,26 @@ def list_mappings(
     analysis_id: uuid.UUID,
     relation: str | None = None,
     domain: str | None = None,
+    skip: int = 0,
+    limit: int = 100,
 ) -> list[AtomMapping]:
     """返回原子与要素的映射。"""
-    ...
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = select(AtomMapping).join(
+        DesignElement,
+        AtomMapping.element_id == DesignElement.id,
+    ).where(AtomMapping.analysis_id == analysis_id)
+    if relation:
+        statement = statement.where(AtomMapping.relation == relation)
+    if domain:
+        statement = statement.where(DesignElement.domain == domain)
+    statement = (
+        statement.order_by(AtomMapping.created_at)
+        .offset(offset)
+        .limit(size)
+    )
+    return list(session.exec(statement).all())
 
 
 @router.get("/{analysis_id}/findings", response_model=list[Finding])
@@ -485,9 +561,25 @@ def list_findings(
     severity: str | None = None,
     dimension: str | None = None,
     status: str | None = None,
+    skip: int = 0,
+    limit: int = 100,
 ) -> list[Finding]:
     """返回问题清单，支持按严重度、维度和状态过滤。"""
-    ...
+    _require_analysis(session, analysis_id)
+    offset, size = _page(skip, limit)
+    statement = select(Finding).where(Finding.analysis_id == analysis_id)
+    if severity:
+        statement = statement.where(Finding.severity == severity)
+    if dimension:
+        statement = statement.where(Finding.dimension == dimension)
+    if status:
+        statement = statement.where(Finding.status == status)
+    statement = (
+        statement.order_by(Finding.updated_at.desc())
+        .offset(offset)
+        .limit(size)
+    )
+    return list(session.exec(statement).all())
 
 
 @router.get("/{analysis_id}/export")
