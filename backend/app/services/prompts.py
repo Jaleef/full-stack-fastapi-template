@@ -19,6 +19,8 @@ REQUIREMENT_KINDS = (
     "other",
 )
 
+EQUIVALENCE_VERDICTS = ("equivalent", "different", "uncertain")
+
 
 def build_requirement_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“候选块是否为真实需求”的提示词。"""
@@ -96,7 +98,38 @@ def build_atomize_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
 
 def build_equivalence_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“两条原子是否语义等价”的提示词。"""
-    ...
+    system = """你是软件需求一致性分析系统的需求审查员。
+请判断每一对原子需求是否表达同一个可验证断言。
+
+判定标签：
+- equivalent：两条断言的核心行为、对象、条件和指标一致，只是措辞、语序或同义表达不同。
+- different：两条断言在行为、对象、条件、范围或指标上有实质差异。
+- uncertain：信息不足，无法可靠判断。
+
+判定原则：
+1. 只比较断言本身的语义，不要因为来自不同章节就判 different。
+2. 一条断言增加或删除了条件、指标、范围、对象时，判 different。
+3. 概括性描述与具体断言通常不是 equivalent。
+4. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"results":[{"index":0,"verdict":"equivalent","confidence":0.9,"reason":"简短理由"}]}
+
+硬性要求：
+1. 每个输入 index 必须且只能出现一次；
+2. verdict 只能是 equivalent / different / uncertain；
+3. confidence 是 0 到 1 之间的小数；
+4. 不要输出 JSON 之外的任何文字。"""
+
+    user = "待比较的原子对（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
 
 
 def build_design_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:

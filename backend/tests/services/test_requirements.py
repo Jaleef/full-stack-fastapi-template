@@ -31,15 +31,19 @@ from app.services.prompts import (
 from app.services.requirements import (
     AtomDraft,
     Decision,
+    MergeCandidate,
     _fallback_atom,
     _parse_atoms,
     _parse_decisions,
+    apply_atom_merges,
     build_atoms,
     build_parse_decisions,
+    confirm_equivalence,
     dedupe_atoms,
     fill_missing,
     find_merge_candidates,
     judge_blocks,
+    merge_atoms,
     prepare_atoms_for_merge,
     split_atoms,
     validate_spans,
@@ -591,3 +595,119 @@ def test_find_merge_candidates_includes_paraphrase(real_embedder) -> None:
     pairs = {(candidate.left, candidate.right) for candidate in candidates}
 
     assert (0, 1) in pairs
+
+
+def test_confirm_equivalence_real_client(real_llm) -> None:
+    """真实客户端应只把语义等价的对判为 True。"""
+    atoms = [
+        AtomicRequirement(
+            analysis_id=uuid.uuid4(),
+            text="系统应支持用户登录。",
+            kind="functional",
+        ),
+        AtomicRequirement(
+            analysis_id=uuid.uuid4(),
+            text="系统应允许用户登录。",
+            kind="functional",
+        ),
+        AtomicRequirement(
+            analysis_id=uuid.uuid4(),
+            text="系统应支持导出报表。",
+            kind="functional",
+        ),
+    ]
+    pairs = [
+        MergeCandidate(left=0, right=1, score=1.0),
+        MergeCandidate(left=0, right=2, score=0.5),
+    ]
+
+    confirmed = confirm_equivalence(real_llm, atoms, pairs)
+
+    assert confirmed == [True, False]
+
+
+def test_merge_atoms_unions_sources(session) -> None:
+    """合并后保留一个原子，两个来源都并到它名下。"""
+    analysis = Analysis(title="D7 合并")
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    unit1 = RequirementUnit(
+        analysis_id=analysis.id,
+        unit_key="u1",
+        raw_text="系统应支持用户登录。",
+    )
+    unit2 = RequirementUnit(
+        analysis_id=analysis.id,
+        unit_key="u2",
+        raw_text="系统应允许用户登录。",
+    )
+    save_units(session, [unit1, unit2])
+
+    first = AtomicRequirement(
+        analysis_id=analysis.id,
+        text="系统应支持用户登录。",
+        kind="functional",
+        order_index=0,
+    )
+    second = AtomicRequirement(
+        analysis_id=analysis.id,
+        text="系统应允许用户登录。",
+        kind="functional",
+        order_index=1,
+    )
+    sources = [
+        AtomSource(
+            atom_id=first.id,
+            unit_id=unit1.id,
+            seq=0,
+            span_text="系统应支持用户登录。",
+        ),
+        AtomSource(
+            atom_id=second.id,
+            unit_id=unit2.id,
+            seq=0,
+            span_text="系统应允许用户登录。",
+        ),
+    ]
+    save_atoms(session, [first, second], sources)
+
+    survivors = apply_atom_merges(
+        session,
+        [first, second],
+        [MergeCandidate(left=0, right=1, score=1.0)],
+        [True],
+    )
+
+    assert len(survivors) == 1
+    assert survivors[0].variant_count == 2
+    saved_sources = session.exec(select(AtomSource)).all()
+    assert len(saved_sources) == 2
+    assert {source.atom_id for source in saved_sources} == {first.id}
+    assert len(session.exec(select(AtomicRequirement)).all()) == 1
+
+
+def test_merge_atoms_skips_cross_kind() -> None:
+    """不同 kind 的原子不能合并。"""
+    atoms = [
+        AtomicRequirement(
+            analysis_id=uuid.uuid4(),
+            text="系统应支持用户登录。",
+            kind="functional",
+        ),
+        AtomicRequirement(
+            analysis_id=uuid.uuid4(),
+            text="界面应提供登录按钮。",
+            kind="ui",
+        ),
+    ]
+
+    survivors = merge_atoms(
+        atoms,
+        [MergeCandidate(left=0, right=1, score=1.0)],
+        [True],
+    )
+
+    assert len(survivors) == 2
+    assert all(atom.variant_count == 1 for atom in survivors)

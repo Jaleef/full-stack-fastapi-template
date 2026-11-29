@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 
 from pydantic import BaseModel
+from sqlmodel import Session, select
 
 from app.domain import CandidateBlock, DocRole
 from app.models import (
@@ -19,9 +20,11 @@ from app.models import (
 )
 from app.services.llm import EmbeddingClient, LLMClient
 from app.services.prompts import (
+    EQUIVALENCE_VERDICTS,
     REQUIREMENT_KINDS,
     REQUIREMENT_VERDICTS,
     build_atomize_messages,
+    build_equivalence_messages,
     build_requirement_judge_messages,
 )
 from app.services.retrieval import BM25FieldIndex, rrf_fuse
@@ -452,14 +455,149 @@ def confirm_equivalence(
     client: LLMClient,
     atoms: list[AtomicRequirement],
     pairs: list[MergeCandidate],
+    batch_size: int = 10,
 ) -> list[bool]:
     """让模型确认每一对原子是否语义等价。"""
-    ...
+    if batch_size <= 0:
+        raise ValueError("batch_size 必须大于 0")
+    if not pairs:
+        return []
+
+    confirmed = [False] * len(pairs)
+    for offset in range(0, len(pairs), batch_size):
+        batch = pairs[offset : offset + batch_size]
+        payload = {
+            "pairs": [
+                {
+                    "index": local_index,
+                    "left": atoms[pair.left].text,
+                    "right": atoms[pair.right].text,
+                }
+                for local_index, pair in enumerate(batch)
+            ]
+        }
+        messages = build_equivalence_messages(payload)
+        response = client.chat_json(
+            messages[0]["content"],
+            messages[1]["content"],
+        )
+
+        items = response.get("results")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                local_index = int(item.get("index"))
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= local_index < len(batch):
+                continue
+            verdict = str(item.get("verdict") or "").strip().lower()
+            if verdict in EQUIVALENCE_VERDICTS:
+                confirmed[offset + local_index] = verdict == "equivalent"
+
+    return confirmed
+
+
+def _merge_groups(
+    atoms: list[AtomicRequirement],
+    pairs: list[MergeCandidate],
+    confirmed: list[bool],
+) -> list[list[int]]:
+    """把确认等价的同 kind 原子合并成连通分量。"""
+    parent = list(range(len(atoms)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root = find(left)
+        right_root = find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    for index, pair in enumerate(pairs):
+        if index >= len(confirmed) or not confirmed[index]:
+            continue
+        if not (0 <= pair.left < len(atoms) and 0 <= pair.right < len(atoms)):
+            continue
+        if atoms[pair.left].kind != atoms[pair.right].kind:
+            continue
+        union(pair.left, pair.right)
+
+    groups: dict[int, list[int]] = {}
+    for index in range(len(atoms)):
+        groups.setdefault(find(index), []).append(index)
+    return [sorted(group) for group in groups.values()]
 
 
 def merge_atoms(
     atoms: list[AtomicRequirement],
     pairs: list[MergeCandidate],
+    confirmed: list[bool] | None = None,
 ) -> list[AtomicRequirement]:
     """合并确认等价的原子，并保留全部来源单元。"""
-    ...
+    if confirmed is None:
+        confirmed = [True] * len(pairs)
+
+    groups = _merge_groups(atoms, pairs, confirmed)
+    removed: set[int] = set()
+
+    for group in groups:
+        if len(group) < 2:
+            continue
+        survivor = atoms[group[0]]
+        survivor.variant_count = sum(
+            max(atoms[index].variant_count, 1) for index in group
+        )
+        survivor.merge_method = "llm"
+        removed.update(group[1:])
+
+    return [
+        atom for index, atom in enumerate(atoms) if index not in removed
+    ]
+
+
+def apply_atom_merges(
+    session: Session,
+    atoms: list[AtomicRequirement],
+    pairs: list[MergeCandidate],
+    confirmed: list[bool] | None = None,
+) -> list[AtomicRequirement]:
+    """在数据库中合并原子，并把来源并到保留原子。"""
+    if confirmed is None:
+        confirmed = [True] * len(pairs)
+
+    groups = _merge_groups(atoms, pairs, confirmed)
+    removed: set[int] = set()
+
+    for group in groups:
+        if len(group) < 2:
+            continue
+        survivor = atoms[group[0]]
+        survivor.variant_count = sum(
+            max(atoms[index].variant_count, 1) for index in group
+        )
+        survivor.merge_method = "llm"
+        session.add(survivor)
+
+        for index in group[1:]:
+            merged = atoms[index]
+            sources = session.exec(
+                select(AtomSource).where(AtomSource.atom_id == merged.id)
+            ).all()
+            for source in sources:
+                source.atom_id = survivor.id
+                session.add(source)
+            session.delete(merged)
+            removed.add(index)
+
+    session.commit()
+    return [
+        atom for index, atom in enumerate(atoms) if index not in removed
+    ]

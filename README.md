@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **D7（等价确认与合并）**，之后是 D8（合并单测）。
+当前进行到 **D8（合并单测）**，之后进入 E（设计解析）。
