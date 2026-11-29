@@ -425,7 +425,61 @@ def rerun_analysis(
     background_tasks: BackgroundTasks,
 ) -> Analysis:
     """复检一次分析并计算差异。"""
-    ...
+    previous = session.get(Analysis, analysis_id)
+    if previous is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if previous.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行")
+
+    documents = list(
+        session.exec(
+            select(AnalysisDocument).where(
+                AnalysisDocument.analysis_id == analysis_id
+            )
+        ).all()
+    )
+    if len(documents) != 2:
+        raise HTTPException(status_code=400, detail="分析缺少文档")
+
+    analysis = Analysis(
+        title=f"{previous.title}（复检）"[:255],
+        status="running",
+        progress=0,
+        stage="queued",
+        profile=previous.profile,
+        config=dict(previous.config or {}),
+        llm_enabled=previous.llm_enabled,
+        model=previous.model,
+        prompt_version=previous.prompt_version,
+        embedding_model=previous.embedding_model,
+        embedding_dim=previous.embedding_dim,
+        previous_id=previous.id,
+        stats=dict(previous.stats or {}),
+    )
+    session.add(analysis)
+    session.flush()
+    for document in documents:
+        session.add(
+            AnalysisDocument(
+                analysis_id=analysis.id,
+                role=document.role,
+                filename=document.filename,
+                stored_path=document.stored_path,
+                sha256=document.sha256,
+                size=document.size,
+                version_hint=document.version_hint,
+                warnings=list(document.warnings or []),
+            )
+        )
+    session.commit()
+    session.refresh(analysis)
+
+    background_tasks.add_task(
+        run_pipeline_task,
+        analysis.id,
+        session.get_bind(),
+    )
+    return analysis
 
 
 @router.delete("/{analysis_id}")

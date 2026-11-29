@@ -221,6 +221,66 @@ def _clear_results(session: Session, analysis_id: uuid.UUID) -> None:
     session.commit()
 
 
+def _finding_brief(finding: Finding) -> dict:
+    """复检 diff 中的问题摘要。"""
+    return {
+        "fingerprint": finding.fingerprint,
+        "code": finding.code,
+        "severity": finding.severity,
+        "title": finding.title,
+        "status": finding.status,
+    }
+
+
+def compute_diff(
+    session: Session,
+    analysis_id: uuid.UUID,
+    previous_id: uuid.UUID,
+) -> dict:
+    """按 fingerprint 比较两次分析的问题。"""
+    previous = list(
+        session.exec(
+            select(Finding).where(Finding.analysis_id == previous_id)
+        ).all()
+    )
+    current = list(
+        session.exec(
+            select(Finding).where(Finding.analysis_id == analysis_id)
+        ).all()
+    )
+    previous_map = {
+        finding.fingerprint: finding
+        for finding in previous
+        if finding.fingerprint
+    }
+    current_map = {
+        finding.fingerprint: finding
+        for finding in current
+        if finding.fingerprint
+    }
+
+    new_items = [
+        _finding_brief(current_map[key])
+        for key in sorted(current_map.keys() - previous_map.keys())
+    ]
+    closed_items = [
+        _finding_brief(previous_map[key])
+        for key in sorted(previous_map.keys() - current_map.keys())
+    ]
+    persisting_items = [
+        _finding_brief(current_map[key])
+        for key in sorted(current_map.keys() & previous_map.keys())
+    ]
+    return {
+        "new": new_items,
+        "closed": closed_items,
+        "persisting": persisting_items,
+        "new_count": len(new_items),
+        "closed_count": len(closed_items),
+        "persisting_count": len(persisting_items),
+    }
+
+
 def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     """同步执行规则流水线，期间持续写进度。"""
     analysis = session.get(Analysis, analysis_id)
@@ -308,6 +368,12 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
         }
+        if analysis.previous_id:
+            analysis.diff = compute_diff(
+                session,
+                analysis.id,
+                analysis.previous_id,
+            )
         analysis.progress = 100
         analysis.stage = "done"
         analysis.status = "done"
