@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
+from difflib import SequenceMatcher
 
 from pydantic import BaseModel
 
@@ -11,7 +13,12 @@ from app.domain import Block, BlockKind, DesignKind, Section
 from app.models import DesignElement, ParseDecision
 from app.services.llm import LLMClient
 from app.services.parsing import Profile
-from app.services.prompts import DESIGN_VERDICTS, build_design_judge_messages
+from app.services.prompts import (
+    DESIGN_VERDICTS,
+    SAME_ELEMENT_VERDICTS,
+    build_design_judge_messages,
+    build_same_element_messages,
+)
 
 
 def _norm(text: str) -> str:
@@ -72,7 +79,8 @@ class DesignDecision(BaseModel):
 
 
 MODULE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "code": ("模块编号", "子模块编号", "子功能编号", "功能编号"),
+    "code": ("模块编号", "功能编号"),
+    "subcode": ("子模块编号", "子功能编号", "子功能代码"),
     "name": ("模块名称", "子模块名称", "功能名称", "模块名"),
     "description": ("功能描述", "模块描述", "描述", "功能说明"),
     "interface": ("接口", "接口名称", "接口定义"),
@@ -277,14 +285,25 @@ def extract_module(
             raw_lines.append(f"{label}: {value}".strip(": "))
 
     code = fields.get("code")
-    name = fields.get("name") or code or "未命名模块"
-    element_key = f"module:{code or block.index}"
+    subcode = fields.get("subcode")
+    parent_code = code if subcode else None
+    final_code = subcode or code
+    name = fields.get("name") or final_code or "未命名模块"
+    kind = (
+        DesignKind.SUBMODULE if subcode else DesignKind.MODULE
+    )
+    element_key = (
+        f"submodule:{parent_code or ''}:{final_code}"
+        if subcode
+        else f"module:{final_code or block.index}"
+    )
 
     return DesignElement(
         analysis_id=analysis_id,
         element_key=element_key,
-        kind=DesignKind.MODULE.value,
-        code=code or None,
+        kind=kind.value,
+        code=final_code or None,
+        parent_code=parent_code,
         name=name,
         section_no=section_no,
         section_title=section_title,
@@ -555,29 +574,212 @@ def attach_endpoints(element: DesignElement) -> DesignElement:
     return element
 
 
+def _embedding_cosine(
+    left: list[float] | None,
+    right: list[float] | None,
+) -> float:
+    """计算两个可选向量的余弦相似度。"""
+    if not left or not right:
+        return 0.0
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
+    left_norm = math.sqrt(sum(value * value for value in left))
+    right_norm = math.sqrt(sum(value * value for value in right))
+    if left_norm == 0 or right_norm == 0:
+        return 0.0
+    return dot / (left_norm * right_norm)
+
+
+def _can_compare_elements(left: DesignElement, right: DesignElement) -> bool:
+    """域、kind、编号有冲突时不比较。"""
+    if left.kind != right.kind:
+        return False
+    if left.domain and right.domain and left.domain != right.domain:
+        return False
+    if left.code and right.code:
+        if left.code != right.code:
+            return False
+        if (left.parent_code or "") != (right.parent_code or ""):
+            return False
+    return True
+
+
 def same_element_candidates(
     elements: list[DesignElement],
     k: int = 5,
 ) -> list[tuple[int, int, float]]:
     """召回可能描述同一设计对象的要素对。"""
-    ...
+    if len(elements) < 2 or k <= 0:
+        return []
+
+    neighbors: dict[int, list[tuple[int, float]]] = {
+        index: [] for index in range(len(elements))
+    }
+
+    for left_index in range(len(elements)):
+        for right_index in range(left_index + 1, len(elements)):
+            left = elements[left_index]
+            right = elements[right_index]
+            if not _can_compare_elements(left, right):
+                continue
+
+            name_score = SequenceMatcher(
+                None,
+                _norm(left.name),
+                _norm(right.name),
+            ).ratio()
+            cosine = _embedding_cosine(left.embedding, right.embedding)
+
+            if left.code and right.code:
+                score = 1.0
+            elif name_score >= 0.8 or cosine >= 0.85:
+                score = max(name_score, cosine)
+            else:
+                continue
+
+            neighbors[left_index].append((right_index, score))
+            neighbors[right_index].append((left_index, score))
+
+    pairs: dict[tuple[int, int], float] = {}
+    for index, items in neighbors.items():
+        items.sort(key=lambda item: (-item[1], item[0]))
+        for other, score in items[:k]:
+            pairs[(min(index, other), max(index, other))] = score
+
+    return sorted(
+        (
+            (left, right, score)
+            for (left, right), score in pairs.items()
+        ),
+        key=lambda item: (-item[2], item[0], item[1]),
+    )
 
 
 def confirm_same(
     client: LLMClient,
     elements: list[DesignElement],
     pairs: list[tuple[int, int, float]],
+    batch_size: int = 10,
 ) -> list[bool]:
     """让模型确认每一对要素是否同一设计对象。"""
-    ...
+    if batch_size <= 0:
+        raise ValueError("batch_size 必须大于 0")
+    if not pairs:
+        return []
+
+    confirmed = [False] * len(pairs)
+    for offset in range(0, len(pairs), batch_size):
+        batch = pairs[offset : offset + batch_size]
+        payload = {
+            "pairs": [
+                {
+                    "index": local_index,
+                    "left": {
+                        "code": elements[left].code,
+                        "parent_code": elements[left].parent_code,
+                        "name": elements[left].name,
+                        "kind": elements[left].kind,
+                        "domain": elements[left].domain,
+                        "description": elements[left].description,
+                    },
+                    "right": {
+                        "code": elements[right].code,
+                        "parent_code": elements[right].parent_code,
+                        "name": elements[right].name,
+                        "kind": elements[right].kind,
+                        "domain": elements[right].domain,
+                        "description": elements[right].description,
+                    },
+                }
+                for local_index, (left, right, _score) in enumerate(batch)
+            ]
+        }
+        messages = build_same_element_messages(payload)
+        response = client.chat_json(
+            messages[0]["content"],
+            messages[1]["content"],
+        )
+
+        items = response.get("decisions")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                local_index = int(item.get("index"))
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= local_index < len(batch):
+                continue
+            verdict = str(item.get("verdict") or "").strip().lower()
+            if verdict in SAME_ELEMENT_VERDICTS:
+                confirmed[offset + local_index] = verdict == "same"
+
+    return confirmed
 
 
 def merge_elements(
     elements: list[DesignElement],
     pairs: list[tuple[int, int, float]],
+    confirmed: list[bool] | None = None,
 ) -> list[DesignElement]:
     """合并确认相同的要素，并保留来源并集。"""
-    ...
+    if confirmed is None:
+        confirmed = [True] * len(pairs)
+
+    parent = list(range(len(elements)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root = find(left)
+        right_root = find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    for index, (left, right, _score) in enumerate(pairs):
+        if index >= len(confirmed) or not confirmed[index]:
+            continue
+        if not (0 <= left < len(elements) and 0 <= right < len(elements)):
+            continue
+        if not _can_compare_elements(elements[left], elements[right]):
+            continue
+        union(left, right)
+
+    groups: dict[int, list[int]] = {}
+    for index in range(len(elements)):
+        groups.setdefault(find(index), []).append(index)
+
+    removed: set[int] = set()
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        survivor = elements[group[0]]
+        for index in group[1:]:
+            merged = elements[index]
+            survivor.source_refs = [
+                *(survivor.source_refs or []),
+                *(merged.source_refs or []),
+            ]
+            survivor.variants = [
+                *(survivor.variants or []),
+                {
+                    "element_key": merged.element_key,
+                    "name": merged.name,
+                    "code": merged.code,
+                },
+            ]
+            removed.add(index)
+
+    return [
+        element
+        for index, element in enumerate(elements)
+        if index not in removed
+    ]
 
 
 def build_element_search_text(element: DesignElement) -> str:

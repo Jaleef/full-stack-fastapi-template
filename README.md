@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **E7（同体去重）**，E6 已完成关联合并。
+当前进行到 **E8（检索文本与向量）**，E7 已完成同体去重。

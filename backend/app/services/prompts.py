@@ -21,6 +21,7 @@ REQUIREMENT_KINDS = (
 
 EQUIVALENCE_VERDICTS = ("equivalent", "different", "uncertain")
 DESIGN_VERDICTS = ("element", "not_element")
+SAME_ELEMENT_VERDICTS = ("same", "different")
 
 
 def build_requirement_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
@@ -205,6 +206,39 @@ module, submodule, interface, data_table, page, algorithm, constraint, nfr
 5. 不要输出 JSON 之外的任何文字。"""
 
     user = "候选块（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
+def build_same_element_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """构建“两个设计要素是否同一设计对象”的提示词。"""
+    system = """你是软件设计说明的审查员。请判断每一对设计要素是否描述同一个设计对象。
+
+判定标签：
+- same：两个要素指向同一个模块/页面/数据库表/接口/算法/约束，只是措辞、章节或来源不同。
+- different：两个要素是不同对象，或编号、层级、所属域不同。
+
+判定原则：
+1. 编号不同且都属于明确对象时，通常 different。
+2. 名称相同但域不同，判 different。
+3. 父子模块不是 same，而是两个层级。
+4. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"decisions":[{"index":0,"verdict":"same","confidence":0.9,"reason":"简短理由"}]}
+
+硬性要求：
+1. 每个输入 index 必须且只能出现一次；
+2. verdict 只能是 same / different；
+3. confidence 是 0 到 1 之间的小数。"""
+
+    user = "设计要素对（JSON）：\n" + json.dumps(
         payload,
         ensure_ascii=False,
         indent=2,

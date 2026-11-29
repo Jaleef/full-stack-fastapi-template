@@ -10,12 +10,13 @@ from sqlmodel import select
 
 from app.crud import save_decisions
 from app.domain import Block, BlockKind, DesignKind, Section
-from app.models import Analysis, ParseDecision
+from app.models import Analysis, DesignElement, ParseDecision
 from app.services.design import (
     DesignDecision,
     attach_endpoints,
     attach_narrative,
     build_design_parse_decisions,
+    confirm_same,
     extract_constraint,
     extract_data_table,
     extract_interface,
@@ -25,7 +26,9 @@ from app.services.design import (
     infer_domain,
     infer_level,
     judge_blocks,
+    merge_elements,
     rule_kind,
+    same_element_candidates,
 )
 from app.services.docx_reader import iter_blocks
 from app.services.parsing import Profile, assign_sections
@@ -403,3 +406,77 @@ def test_attach_narrative_domain_endpoints() -> None:
     assert "GET /api/login" in element.attributes["api_endpoints"]
     assert "POST /api/users" in element.attributes["api_endpoints"]
     assert "https://example.com" in element.attributes["api_endpoints"]
+
+
+def _element(
+    code: str,
+    name: str,
+    *,
+    parent_code: str | None = "SYS-1",
+    domain: str | None = None,
+    source_refs: list[dict] | None = None,
+) -> DesignElement:
+    """构造一个设计要素。"""
+    return DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key=f"submodule:{parent_code or ''}:{code}",
+        kind=DesignKind.SUBMODULE.value,
+        code=code,
+        parent_code=parent_code,
+        name=name,
+        domain=domain,
+        source_refs=source_refs or [],
+    )
+
+
+def test_sys1_submodules_keep_four() -> None:
+    """SYS-1 下的四个不同子功能不能被同体去重合并。"""
+    elements = [
+        _element("MM-1", "模型更新"),
+        _element("MM-2", "模型检索"),
+        _element("MM-3", "模型版本管理"),
+        _element("MM-4", "模型导出"),
+    ]
+
+    pairs = same_element_candidates(elements)
+    merged = merge_elements(elements, pairs, [])
+
+    assert pairs == []
+    assert len(merged) == 4
+
+
+def test_same_element_candidates_and_merge() -> None:
+    """相同编号/名称的要素进入候选，不同编号不进入。"""
+    first = _element(
+        "MM-1",
+        "模型更新",
+        source_refs=[{"section": "5.1"}],
+    )
+    duplicate = _element(
+        "MM-1",
+        "模型更新",
+        source_refs=[{"section": "5.2"}],
+    )
+    other = _element("MM-2", "模型检索")
+    elements = [first, duplicate, other]
+
+    pairs = same_element_candidates(elements)
+    pair_set = {(left, right) for left, right, _score in pairs}
+    assert (0, 1) in pair_set
+    assert (0, 2) not in pair_set
+
+    merged = merge_elements(elements, [(0, 1, 1.0)], [True])
+    assert len(merged) == 2
+    assert len(merged[0].source_refs) == 2
+
+
+def test_confirm_same_real_client(real_llm) -> None:
+    """真实客户端应只确认同一设计对象。"""
+    first = _element("MM-1", "模型更新", domain="平台")
+    duplicate = _element("MM-1", "模型更新", domain="平台")
+    other = _element("MM-2", "模型检索", domain="平台")
+    pairs = [(0, 1, 1.0), (0, 2, 0.5)]
+
+    confirmed = confirm_same(real_llm, [first, duplicate, other], pairs)
+
+    assert confirmed == [True, False]
