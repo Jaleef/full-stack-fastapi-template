@@ -83,6 +83,17 @@ MODULE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "test_points": ("测试要点", "测试规程", "测试要求"),
 }
 
+DATA_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "index": ("编号", "序号"),
+    "name": ("字段名称", "字段名"),
+    "meaning": ("字段含义", "字段说明", "含义"),
+    "type": ("字段类型", "类型"),
+    "length": ("字段长度", "长度"),
+    "primary_key": ("是否主键", "主键"),
+    "default": ("默认值",),
+    "nullable": ("是否为空", "允许空", "是否可空"),
+}
+
 
 def judge_blocks(
     client: LLMClient,
@@ -290,9 +301,80 @@ def extract_module(
     )
 
 
-def extract_data_table(block: Block) -> DesignElement:
+def extract_data_table(
+    analysis_id: uuid.UUID,
+    block: Block,
+    name: str | None = None,
+    section_no: str | None = None,
+    section_title: str | None = None,
+) -> DesignElement:
     """抽取数据库表要素及其字段定义。"""
-    ...
+    rows = block.table or []
+    if not rows:
+        return DesignElement(
+            analysis_id=analysis_id,
+            element_key=f"data_table:{block.index}",
+            kind=DesignKind.DATA_TABLE.value,
+            name=name or block.caption or section_title or "未命名数据表",
+            section_no=section_no,
+            section_title=section_title,
+            caption=block.caption,
+            order_index=block.index,
+        )
+
+    header = rows[0]
+    columns: dict[str, int] = {}
+    for position, label in enumerate(header):
+        normalized = _norm(label)
+        matched = next(
+            (
+                key
+                for key, names in DATA_FIELD_ALIASES.items()
+                if any(
+                    name == normalized or name in normalized
+                    for name in names
+                )
+            ),
+            None,
+        )
+        if matched is not None and matched not in columns:
+            columns[matched] = position
+
+    fields: list[dict[str, str]] = []
+    for row in rows[1:]:
+        if not any(cell.strip() for cell in row):
+            continue
+        item = {
+            key: row[position].strip()
+            for key, position in columns.items()
+            if position < len(row) and row[position].strip()
+        }
+        if item:
+            fields.append(item)
+
+    table_name = (
+        name
+        or block.caption
+        or section_title
+        or "未命名数据表"
+    )
+    raw_text = "\n".join(
+        " | ".join(cell for cell in row) for row in rows
+    )
+
+    return DesignElement(
+        analysis_id=analysis_id,
+        element_key=f"data_table:{table_name}",
+        kind=DesignKind.DATA_TABLE.value,
+        name=table_name,
+        section_no=section_no,
+        section_title=section_title,
+        caption=block.caption,
+        description=section_title,
+        fields=fields,
+        raw_text=raw_text,
+        order_index=block.index,
+    )
 
 
 def extract_page(block: Block, section_title: str) -> DesignElement:

@@ -14,6 +14,7 @@ from app.models import Analysis, ParseDecision
 from app.services.design import (
     DesignDecision,
     build_design_parse_decisions,
+    extract_data_table,
     extract_module,
     judge_blocks,
     rule_kind,
@@ -241,3 +242,59 @@ def test_extract_module_aliases_and_multiline() -> None:
     assert "第二段" in (element.description or "")
     assert "续行内容" in (element.description or "")
     assert element.performance == "响应时间小于1秒"
+
+
+def test_extract_data_table_caption_and_fields() -> None:
+    """表题 + 表头 + 数据行应生成字段列表。"""
+    block = Block(
+        kind=BlockKind.TABLE,
+        text="",
+        index=3,
+        caption="表6-1 用户信息表",
+        table=[
+            ["编号", "字段名称", "字段含义", "字段类型", "字段长度", "是否主键", "默认值"],
+            ["1", "Id", "用户编号", "Int", "8", "√", ""],
+            ["2", "Username", "登录名", "Varchar", "255", "", ""],
+            ["3", "Password", "登录密码", "Varchar", "255", "", ""],
+            ["4", "Phone", "电话号码", "Varchar", "20", "", ""],
+        ],
+    )
+
+    element = extract_data_table(uuid.uuid4(), block)
+
+    assert element.kind == DesignKind.DATA_TABLE.value
+    assert element.name == "表6-1 用户信息表"
+    assert len(element.fields) == 4
+    assert element.fields[0]["name"] == "Id"
+    assert element.fields[0]["type"] == "Int"
+    assert element.fields[0]["primary_key"] == "√"
+
+
+def test_extract_data_table_from_6_2_1() -> None:
+    """真实 6.2.1 登录信息表应抽出 4 个字段。"""
+    if not SAMPLE_DESIGN.exists():
+        pytest.skip(f"样例文档不存在：{SAMPLE_DESIGN}")
+
+    pairs = list(assign_sections(list(iter_blocks(SAMPLE_DESIGN))))
+    block = next(
+        block
+        for block, section in pairs
+        if section.number == "6.2.1"
+        and block.kind == BlockKind.TABLE
+        and block.table
+        and "字段名称" in " ".join(block.table[0])
+    )
+
+    element = extract_data_table(
+        uuid.uuid4(),
+        block,
+        name="登录信息表",
+        section_no="6.2.1",
+        section_title="数字孪生系统集成平台数据库",
+    )
+
+    assert len(element.fields) == 4
+    assert element.fields[0]["name"] == "Id"
+    assert element.fields[0]["meaning"] == "用户编号"
+    assert element.fields[0]["type"] == "Int"
+    assert element.section_no == "6.2.1"
