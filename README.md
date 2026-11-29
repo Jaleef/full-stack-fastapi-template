@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **F10（反向判定）**，F9 已完成确定性覆盖。
+当前进行到 **F11（聚合）**，F10 已完成反向判定。

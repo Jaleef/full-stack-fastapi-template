@@ -19,8 +19,12 @@ from app.models import (
     RequirementUnit,
 )
 from app.services.llm import LLMClient
-from app.services.prompts import build_mapping_judge_messages
-from app.services.retrieval import CandidateRetriever
+from app.services.prompts import (
+    REVERSE_VERDICTS,
+    build_mapping_judge_messages,
+    build_reverse_judge_messages,
+)
+from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 
 class EvidenceModel(BaseModel):
@@ -387,7 +391,89 @@ def judge_orphan_element(
     units: list[RequirementUnit],
 ) -> ReverseVerdict:
     """判断无入边要素是否有需求依据或属于公共能力。"""
-    ...
+    if not units:
+        return ReverseVerdict(
+            element_key=element.element_key,
+            verdict="no_basis",
+            evidence={"rationale": "没有需求单元可比较"},
+        )
+
+    if len(units) <= 8:
+        selected = units
+    else:
+        index = BM25FieldIndex(
+            [
+                {
+                    "name": f"{unit.title or ''} {unit.description or ''} {unit.raw_text}",
+                }
+                for unit in units
+            ]
+        )
+        query = f"{element.name} {element.description or ''}"
+        selected = [
+            units[position]
+            for position, _score in index.search(query, k=8)
+        ]
+
+    payload = {
+        "element": {
+            "element_key": element.element_key,
+            "kind": element.kind,
+            "name": element.name,
+            "code": element.code,
+            "description": element.description,
+            "raw_text": element.raw_text,
+        },
+        "units": [
+            {
+                "external_id": unit.external_id,
+                "title": unit.title,
+                "description": unit.description,
+                "raw_text": unit.raw_text,
+            }
+            for unit in selected
+        ],
+    }
+    messages = build_reverse_judge_messages(payload)
+    response = client.chat_json(
+        messages[0]["content"],
+        messages[1]["content"],
+    )
+
+    verdict = str(response.get("verdict") or "").strip().lower()
+    if verdict not in REVERSE_VERDICTS:
+        verdict = "no_basis"
+
+    atom_ref = response.get("atom_ref")
+    relation = response.get("relation")
+    if verdict != "has_basis":
+        atom_ref = None
+        relation = None
+    else:
+        atom_ref = str(atom_ref).strip() if atom_ref else None
+        relation = str(relation or "").strip().lower()
+        if relation not in {item.value for item in Relation}:
+            relation = None
+
+    evidence = response.get("evidence")
+    if not isinstance(evidence, dict):
+        evidence = {}
+    evidence = {
+        str(key): str(value)
+        for key, value in evidence.items()
+        if value is not None
+    }
+    rationale = response.get("rationale")
+    if rationale:
+        evidence.setdefault("rationale", str(rationale))
+
+    return ReverseVerdict(
+        element_key=element.element_key,
+        verdict=verdict,
+        atom_ref=atom_ref,
+        relation=relation,
+        evidence=evidence,
+    )
 
 
 class Coverage(BaseModel):

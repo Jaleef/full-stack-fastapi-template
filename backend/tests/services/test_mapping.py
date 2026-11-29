@@ -8,7 +8,12 @@ from sqlmodel import Session
 
 from app.core.config import settings
 from app.domain import Candidate, Relation
-from app.models import Analysis, AtomicRequirement, DesignElement
+from app.models import (
+    Analysis,
+    AtomicRequirement,
+    DesignElement,
+    RequirementUnit,
+)
 from app.services.mapping import (
     AtomVerdict,
     EvidenceModel,
@@ -19,10 +24,14 @@ from app.services.mapping import (
     apply_protocol_override,
     build_candidates,
     judge_atom,
+    judge_orphan_element,
     validate_evidence,
     validate_refs,
 )
-from app.services.prompts import build_mapping_judge_messages
+from app.services.prompts import (
+    build_mapping_judge_messages,
+    build_reverse_judge_messages,
+)
 from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 DIM = settings.EMBEDDING_DIM
@@ -413,3 +422,82 @@ def test_placeholder_override() -> None:
 
     assert verdict.links[0].relation == "partial"
     assert verdict.links[0].confidence <= 0.3
+
+
+def test_reverse_judge_messages() -> None:
+    """反向判定提示词应包含三类结论。"""
+    messages = build_reverse_judge_messages(
+        {
+            "element": {"element_key": "log", "name": "日志组件"},
+            "units": [{"external_id": "REQ-1", "title": "登录"}],
+        }
+    )
+
+    assert len(messages) == 2
+    assert "has_basis" in messages[0]["content"]
+    assert "platform" in messages[0]["content"]
+    assert "no_basis" in messages[0]["content"]
+
+
+def _requirement_unit(
+    external_id: str,
+    title: str,
+    text: str,
+) -> RequirementUnit:
+    """构造需求单元。"""
+    return RequirementUnit(
+        analysis_id=uuid.uuid4(),
+        unit_key=f"unit-{external_id}",
+        external_id=external_id,
+        title=title,
+        description=text,
+        raw_text=text,
+        section_no="3.3",
+    )
+
+
+def _design_element(name: str, description: str) -> DesignElement:
+    """构造设计要素。"""
+    return DesignElement(
+        analysis_id=uuid.uuid4(),
+        element_key=f"module:{name}",
+        kind="module",
+        name=name,
+        description=description,
+        raw_text=description,
+    )
+
+
+def test_reverse_judgement_three_classes(real_llm) -> None:
+    """has_basis / platform / no_basis 三类各一例。"""
+    units = [
+        _requirement_unit(
+            "REQ-1",
+            "用户登录",
+            "系统应支持用户通过账号和密码登录。",
+        )
+    ]
+
+    has_basis = judge_orphan_element(
+        real_llm,
+        _design_element("用户登录模块", "实现用户通过账号密码登录。"),
+        units,
+    )
+    platform = judge_orphan_element(
+        real_llm,
+        _design_element(
+            "日志采集组件",
+            "提供统一的日志采集、存储和查询能力，供各业务模块复用。",
+        ),
+        units,
+    )
+    no_basis = judge_orphan_element(
+        real_llm,
+        _design_element("报表导出模块", "导出统计报表为 Excel 文件。"),
+        units,
+    )
+
+    assert has_basis.verdict == "has_basis"
+    assert has_basis.atom_ref == "REQ-1"
+    assert platform.verdict == "platform"
+    assert no_basis.verdict == "no_basis"

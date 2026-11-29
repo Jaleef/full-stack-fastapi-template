@@ -22,6 +22,7 @@ REQUIREMENT_KINDS = (
 EQUIVALENCE_VERDICTS = ("equivalent", "different", "uncertain")
 DESIGN_VERDICTS = ("element", "not_element")
 SAME_ELEMENT_VERDICTS = ("same", "different")
+REVERSE_VERDICTS = ("has_basis", "platform", "no_basis")
 
 
 def build_requirement_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
@@ -289,4 +290,35 @@ def build_mapping_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]
 
 def build_reverse_judge_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
     """构建“无入边要素是否有需求依据”的提示词。"""
-    ...
+    system = """你是软件需求一致性分析员。
+给定一个没有任何正向映射的设计要素，以及若干需求单元，请判断它是否有需求依据。
+
+判定标签：
+- has_basis：某个需求单元明确要求了该设计要素的能力，能够指出对应需求。
+- platform：该要素是平台级/公共能力（日志、认证、配置、基础框架等），不直接对应单条需求，但属于合理支撑。
+- no_basis：既没有需求依据，也不是公共平台能力，属于无依据设计。
+
+判定原则：
+1. 只有能在需求单元中找到明确依据时，才判 has_basis。
+2. 通用技术组件、框架、基础设施判 platform。
+3. 业务功能找不到对应需求时判 no_basis。
+4. 只输出严格 JSON，不要 Markdown，不要前后解释。
+
+输出格式：
+{"verdict":"has_basis","atom_ref":"REQ-1","relation":"satisfy","evidence":{"atom":"需求原文片段","element":"设计原文片段"},"rationale":"简短理由"}
+
+要求：
+1. verdict 只能是 has_basis / platform / no_basis；
+2. has_basis 时 atom_ref 填对应需求编号，relation 取 satisfy/partial/uncertain；
+3. 其他 verdict 时 atom_ref 和 relation 为 null；
+4. 不要输出 JSON 之外的任何文字。"""
+
+    user = "设计要素与需求单元（JSON）：\n" + json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
