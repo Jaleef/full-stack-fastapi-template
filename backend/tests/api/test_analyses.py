@@ -100,3 +100,55 @@ def test_run_pipeline_reaches_done(client: TestClient, tmp_path) -> None:
     assert status["stats"]["units"] > 0
     assert status["stats"]["elements"] > 0
     assert status["stats"]["findings"] > 0
+
+
+def test_update_config_changes_block_counts(
+    client: TestClient,
+    tmp_path,
+) -> None:
+    """切换抽取来源后，两份文档的块数应变化。"""
+    settings.DATA_DIR = tmp_path
+    created = client.post("/api/v1/analyses/sample").json()
+    analysis_id = created["id"]
+
+    response = client.patch(
+        f"/api/v1/analyses/{analysis_id}/config",
+        json={
+            "requirements": {"source": "tables"},
+            "design": {"source": "paragraphs"},
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    documents = {
+        item["role"]: item
+        for item in payload["stats"]["documents"]
+    }
+    requirements = documents["requirements"]
+    design = documents["design"]
+
+    assert requirements["source"] == "tables"
+    assert requirements["blocks"] == requirements["tables"]
+    assert requirements["paragraphs"] == 0
+    assert design["source"] == "paragraphs"
+    assert design["blocks"] == design["paragraphs"]
+    assert design["tables"] == 0
+    assert payload["stats"]["total_blocks"] != created["stats"]["total_blocks"]
+    assert payload["stage"] == "reparsed"
+
+
+def test_update_config_rejects_invalid_source(
+    client: TestClient,
+    tmp_path,
+) -> None:
+    """非法 source 应返回 400。"""
+    settings.DATA_DIR = tmp_path
+    created = client.post("/api/v1/analyses/sample").json()
+
+    response = client.patch(
+        f"/api/v1/analyses/{created['id']}/config",
+        json={"source": "unknown"},
+    )
+
+    assert response.status_code == 400

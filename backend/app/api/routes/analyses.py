@@ -38,6 +38,7 @@ from app.services.pipeline import run_pipeline_task
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
 VERSION_RE = re.compile(r"V(\d+(?:\.\d+)+)", re.IGNORECASE)
+SOURCE_VALUES = {"all", "tables", "paragraphs", "images"}
 
 
 def _version_hint(filename: str) -> str | None:
@@ -117,9 +118,89 @@ def _parse_document(
         "pages": pages,
         "page_start": page_start,
         "page_end": page_end,
+        "source": "all",
         "warnings": warnings,
     }
     return document, stats
+
+
+def _filter_blocks(blocks, source: str):
+    """按配置的抽取来源过滤结构块。"""
+    if source == "all":
+        return blocks
+    return [block for block in blocks if block.kind.value == source[:-1]]
+
+
+def _role_config(config: dict[str, Any], role: str) -> dict[str, Any]:
+    """读取角色的重解析配置。"""
+    value = config.get(role)
+    return value if isinstance(value, dict) else {}
+
+
+def _validate_source(source: Any) -> str:
+    """校验来源枚举。"""
+    value = str(source or "all").strip().lower()
+    if value not in SOURCE_VALUES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"source 必须是 {sorted(SOURCE_VALUES)}",
+        )
+    return value
+
+
+def _config_page_range(
+    role: str,
+    role_config: dict[str, Any],
+) -> tuple[int, int | None]:
+    """配置优先，否则用 .env 页范围。"""
+    default_start, default_end = _page_range(role)
+    start = int(role_config.get("page_start", default_start))
+    end_value = role_config.get("page_end", default_end)
+    end = int(end_value) if end_value not in (None, 0) else None
+    if start < 1:
+        raise HTTPException(status_code=400, detail="page_start 必须 >= 1")
+    if end is not None and end < start:
+        raise HTTPException(status_code=400, detail="page_end 不能小于 page_start")
+    return start, end
+
+
+def _reparse_document(
+    document: AnalysisDocument,
+    role_config: dict[str, Any],
+) -> dict[str, Any]:
+    """按配置重新切块并返回新统计。"""
+    source = _validate_source(role_config.get("source", "all"))
+    fields = role_config.get("fields")
+    if fields is not None and not (
+        isinstance(fields, list)
+        and all(isinstance(item, str) for item in fields)
+    ):
+        raise HTTPException(status_code=400, detail="fields 必须是字符串数组")
+
+    page_start, page_end = _config_page_range(document.role, role_config)
+    blocks = list(
+        iter_blocks(
+            document.stored_path,
+            page_start=page_start,
+            page_end=page_end,
+        )
+    )
+    filtered = _filter_blocks(blocks, source)
+    kinds = Counter(block.kind.value for block in filtered)
+    return {
+        "role": document.role,
+        "filename": document.filename,
+        "blocks": len(filtered),
+        "tables": kinds.get("table", 0),
+        "paragraphs": kinds.get("paragraph", 0),
+        "images": kinds.get("image", 0),
+        "pages": max((block.page for block in filtered), default=0),
+        "page_start": page_start,
+        "page_end": page_end,
+        "source": source,
+        "fields": fields or [],
+        "warnings": [],
+    }
 
 
 def _create_analysis(
@@ -253,7 +334,57 @@ def update_analysis_config(
     session: SessionDep, analysis_id: uuid.UUID, config: dict[str, Any]
 ) -> Analysis:
     """更新抽取配置并重新执行结构解析。"""
-    ...
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+
+    documents = list(
+        session.exec(
+            select(AnalysisDocument).where(
+                AnalysisDocument.analysis_id == analysis_id
+            )
+        ).all()
+    )
+    if len(documents) != 2:
+        raise HTTPException(status_code=400, detail="分析缺少文档")
+
+    merged: dict[str, Any] = dict(analysis.config or {})
+    if any(role in config for role in ("requirements", "design")):
+        for role in ("requirements", "design"):
+            incoming = config.get(role)
+            if incoming is None:
+                continue
+            if not isinstance(incoming, dict):
+                raise HTTPException(status_code=400, detail=f"{role} 配置必须是对象")
+            merged[role] = {**_role_config(merged, role), **incoming}
+    else:
+        for role in ("requirements", "design"):
+            merged[role] = {**_role_config(merged, role), **config}
+
+    by_role = {document.role: document for document in documents}
+    document_stats: list[dict[str, Any]] = []
+    for role, document in by_role.items():
+        role_config = _role_config(merged, role)
+        _validate_source(role_config.get("source", "all"))
+        document_stats.append(_reparse_document(document, role_config))
+
+    analysis.config = merged
+    analysis.stats = {
+        **(analysis.stats or {}),
+        "documents": document_stats,
+        "total_blocks": sum(item["blocks"] for item in document_stats),
+        "total_tables": sum(item["tables"] for item in document_stats),
+        "reparsed": True,
+    }
+    analysis.status = "parsed"
+    analysis.progress = 0
+    analysis.stage = "reparsed"
+    analysis.error = None
+    analysis.finished_at = None
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+    return analysis
 
 
 @router.post("/{analysis_id}/run", response_model=Analysis)

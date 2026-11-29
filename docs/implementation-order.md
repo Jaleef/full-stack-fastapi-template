@@ -5,10 +5,10 @@
 
 ## 当前进度
 
-- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G2、H1，共 54 / 73 步
+- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G3、H1，共 55 / 73 步
 - **部分完成**：无
-- **当前进行到**：**G3（配置重解析）**
-- **下一步**：G3（配置重解析）→ G4（查询接口）
+- **当前进行到**：**G4（查询接口）**
+- **下一步**：G4（查询接口）→ G5（状态与复核）
 
 > 说明：H1（生成前端客户端、路由骨架、侧边栏）在 Step 0 中提前完成，不阻塞后端进度。
 
@@ -32,10 +32,10 @@
 | D 需求解析 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
 | E 设计解析 | 9 | 9 ✅ / 0 🟡 / 0 ⬜ |
 | F 规则、裁决与聚合 | 12 | 12 ✅ / 0 🟡 / 0 ⬜ |
-| G API 与导出 | 8 | 2 ✅ / 0 🟡 / 6 ⬜ |
+| G API 与导出 | 8 | 3 ✅ / 0 🟡 / 5 ⬜ |
 | H 前端 | 9 | 1 ✅（H1） |
 | I 联调与交付 | 5 | 0 ✅ |
-| **合计** | **73** | **54 ✅ / 0 🟡 / 19 ⬜** |
+| **合计** | **73** | **55 ✅ / 0 🟡 / 18 ⬜** |
 
 ---
 
@@ -49,7 +49,7 @@
 | A4 | 移除模板功能 | 删除 Items、登录/用户/邮件、旧迁移、模板脚本与资产 | `import app.main` 与 `npm run build` 通过 | ✅ |
 | A5 | 数据模型 | `models.py` 10 张表 + `domain.py` 枚举与值对象；补中文注释 | `SQLModel.metadata` 含 10 表，`vector(1024)` 正确 | ✅ |
 | A6 | 初始迁移 | 删除模板旧迁移，生成 initial；建表 + `vector` 列 + HNSW 索引；**不建扩展** | `alembic upgrade head` 成功 | ✅（0001_initial，已在外部库验证 upgrade/downgrade） |
-| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 154 tests passed） |
+| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 156 tests passed） |
 
 ## B. 文档结构与切块（8 步）
 
@@ -126,7 +126,7 @@
 |---|---|---|---|---|
 | G1 | 上传与切块 | `api/routes/analyses.py`：落盘、切块、返回统计 | curl 返回 200 + 统计 | ✅（3 tests；sample/upload/非 docx） |
 | G2 | 运行与进度 | `services/pipeline.py` + BackgroundTasks + 进度 | 轮询推进到 done | ✅（1 test；progress 100、units/elements/findings>0） |
-| G3 | 配置重解析 | `PATCH /config`（来源/字段） | 切换来源后块数变化 | ⬜ |
+| G3 | 配置重解析 | `PATCH /config`（来源/字段） | 切换来源后块数变化 | ✅（2 tests；tables/paragraphs 切换，非法值 400） |
 | G4 | 查询接口 | units/atoms/elements/mappings/findings | 分页与过滤正确 | ⬜ |
 | G5 | 状态与复核 | `PATCH /findings`、`PATCH /mappings` | 状态变更落库 | ⬜ |
 | G6 | 导出 | `services/exporters.py`：Markdown + CSV（UTF-8 BOM） | 文件可打开、含状态列 | ⬜ |
