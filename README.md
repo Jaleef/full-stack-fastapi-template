@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **F7（证据校验）**，F6 已完成裁决提示词。
+当前进行到 **F8（跨域守卫）**，F7 已完成证据校验。

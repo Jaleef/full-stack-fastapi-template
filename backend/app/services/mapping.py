@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -148,7 +150,22 @@ def validate_refs(
     candidates: list[Candidate],
 ) -> AtomVerdict:
     """丢弃引用了候选集之外要素的判定。"""
-    ...
+    allowed = {candidate.element_key for candidate in candidates}
+    verdict.links = [
+        link for link in verdict.links if link.element in allowed
+    ]
+    if not verdict.links:
+        verdict.unmatched = True
+    return verdict
+
+
+def _normalize_evidence(text: str) -> str:
+    """NFKC 规范化并去掉空白，用于逐字比对。"""
+    return re.sub(
+        r"\s+",
+        "",
+        unicodedata.normalize("NFKC", text or ""),
+    )
 
 
 def validate_evidence(
@@ -157,7 +174,35 @@ def validate_evidence(
     element_texts: dict[str, str],
 ) -> AtomVerdict:
     """校验证据是否为两侧原文的逐字片段。"""
-    ...
+    atom_normalized = _normalize_evidence(atom_text)
+
+    for link in verdict.links:
+        atom_quote = _normalize_evidence(link.evidence.atom)
+        element_quote = _normalize_evidence(link.evidence.element)
+        element_text = _normalize_evidence(
+            element_texts.get(link.element, "")
+        )
+
+        valid = (
+            len(atom_quote) >= 8
+            and len(element_quote) >= 8
+            and atom_quote in atom_normalized
+            and bool(element_text)
+            and element_quote in element_text
+        )
+        if valid:
+            continue
+
+        link.relation = Relation.UNCERTAIN.value
+        link.confidence = min(link.confidence, 0.3)
+        suffix = "证据不可校验，降级为 uncertain"
+        link.rationale = (
+            f"{link.rationale}；{suffix}"
+            if link.rationale
+            else suffix
+        )
+
+    return verdict
 
 
 def apply_cross_domain_guard(

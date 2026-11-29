@@ -9,7 +9,15 @@ from sqlmodel import Session
 from app.core.config import settings
 from app.domain import Candidate, Relation
 from app.models import Analysis, AtomicRequirement, DesignElement
-from app.services.mapping import build_candidates, judge_atom
+from app.services.mapping import (
+    AtomVerdict,
+    EvidenceModel,
+    LinkVerdict,
+    build_candidates,
+    judge_atom,
+    validate_evidence,
+    validate_refs,
+)
 from app.services.prompts import build_mapping_judge_messages
 from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
@@ -181,3 +189,117 @@ def test_judge_atom_real_client(real_llm) -> None:
     assert all(link.relation in relations for link in verdict.links)
     assert all(0.0 <= link.confidence <= 1.0 for link in verdict.links)
     assert verdict.unmatched is False
+
+
+def _link(
+    *,
+    atom: str,
+    element: str,
+    relation: str = "satisfy",
+    element_key: str = "login",
+) -> LinkVerdict:
+    """构造一条判定。"""
+    return LinkVerdict(
+        element=element_key,
+        relation=relation,
+        confidence=0.9,
+        evidence=EvidenceModel(atom=atom, element=element),
+    )
+
+
+def test_valid_evidence_kept() -> None:
+    """原文片段证据应保留 satisfy。"""
+    atom_text = "系统应支持用户通过账号和密码登录。"
+    element_text = "登录模块支持用户通过账号和密码登录。"
+    verdict = AtomVerdict(
+        atom=atom_text,
+        links=[
+            _link(
+                atom="系统应支持用户通过账号和密码登录",
+                element="支持用户通过账号和密码登录",
+            )
+        ],
+    )
+
+    validate_evidence(verdict, atom_text, {"login": element_text})
+
+    assert verdict.links[0].relation == "satisfy"
+
+
+def test_forged_evidence_downgraded() -> None:
+    """伪造证据应降级为 uncertain。"""
+    atom_text = "系统应支持用户通过账号和密码登录。"
+    element_text = "登录模块支持用户通过账号和密码登录。"
+    verdict = AtomVerdict(
+        atom=atom_text,
+        links=[
+            _link(
+                atom="系统应支持用户通过人脸识别登录",
+                element="支持用户通过账号和密码登录",
+            )
+        ],
+    )
+
+    validate_evidence(verdict, atom_text, {"login": element_text})
+
+    assert verdict.links[0].relation == "uncertain"
+    assert verdict.links[0].confidence <= 0.3
+
+
+def test_short_evidence_downgraded() -> None:
+    """少于 8 个字的证据应降级。"""
+    atom_text = "系统应支持用户登录。"
+    element_text = "登录模块支持用户登录。"
+    verdict = AtomVerdict(
+        atom=atom_text,
+        links=[_link(atom="登录", element="登录")],
+    )
+
+    validate_evidence(verdict, atom_text, {"login": element_text})
+
+    assert verdict.links[0].relation == "uncertain"
+
+
+def test_evidence_nfkc_normalization() -> None:
+    """全角字符应通过 NFKC 后匹配。"""
+    atom_text = "系统应支持ＡＢＣ登录功能。"
+    element_text = "登录模块支持ABC登录功能。"
+    verdict = AtomVerdict(
+        atom=atom_text,
+        links=[
+            _link(
+                atom="系统应支持ABC登录功能",
+                element="支持ABC登录功能",
+            )
+        ],
+    )
+
+    validate_evidence(verdict, atom_text, {"login": element_text})
+
+    assert verdict.links[0].relation == "satisfy"
+
+
+def test_validate_refs_drops_unknown_elements() -> None:
+    """候选集之外的 element 应被丢弃。"""
+    candidates = [
+        Candidate(
+            element_id=uuid.uuid4(),
+            element_key="login",
+            score=0.9,
+        )
+    ]
+    verdict = AtomVerdict(
+        atom="系统应支持用户登录。",
+        links=[
+            _link(atom="系统应支持用户登录", element="登录模块支持用户登录"),
+            _link(
+                atom="系统应支持用户登录",
+                element="未知模块",
+                element_key="unknown",
+            ),
+        ],
+    )
+
+    validate_refs(verdict, candidates)
+
+    assert [link.element for link in verdict.links] == ["login"]
