@@ -14,6 +14,9 @@ from app.services.mapping import (
     EvidenceModel,
     LinkVerdict,
     apply_cross_domain_guard,
+    apply_numeric_override,
+    apply_placeholder_override,
+    apply_protocol_override,
     build_candidates,
     judge_atom,
     validate_evidence,
@@ -358,3 +361,55 @@ def test_same_domain_not_downgraded() -> None:
 
     assert verdict.links[0].cross_domain is False
     assert verdict.links[0].relation == "satisfy"
+
+
+def test_numeric_override() -> None:
+    """0.7s 需求 vs 2s 设计应覆盖为 contradict。"""
+    verdict = AtomVerdict(
+        atom="登录响应时间应不超过0.7s。",
+        links=[_link(atom="登录响应时间应不超过0.7s", element="响应时间2s")],
+    )
+
+    apply_numeric_override(
+        verdict,
+        "登录响应时间应不超过0.7s。",
+        "登录响应时间为2s。",
+    )
+
+    assert verdict.links[0].relation == "contradict"
+    assert verdict.links[0].confidence == 1.0
+    assert "0.7s" in (verdict.links[0].rationale or "")
+
+
+def test_protocol_override() -> None:
+    """HTTPS 需求 vs HTTP 设计应覆盖为 contradict。"""
+    verdict = AtomVerdict(
+        atom="接口应采用HTTPS。",
+        links=[_link(atom="接口应采用HTTPS", element="接口使用HTTP")],
+    )
+
+    apply_protocol_override(
+        verdict,
+        "接口应采用HTTPS。",
+        "接口使用HTTP协议。",
+    )
+
+    assert verdict.links[0].relation == "contradict"
+    assert "协议不兼容" in (verdict.links[0].rationale or "")
+
+
+def test_placeholder_override() -> None:
+    """设计字段仍是占位符应降级为 partial。"""
+    verdict = AtomVerdict(
+        atom="系统应提供登录接口。",
+        links=[_link(atom="系统应提供登录接口", element="登录接口待补充")],
+    )
+
+    apply_placeholder_override(
+        verdict,
+        "系统应提供登录接口。",
+        "登录接口待补充",
+    )
+
+    assert verdict.links[0].relation == "partial"
+    assert verdict.links[0].confidence <= 0.3

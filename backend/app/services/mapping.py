@@ -242,13 +242,71 @@ def apply_cross_domain_guard(
     return verdict
 
 
+METRIC_RE = re.compile(
+    r"(?P<op>≤|<=|不超过|不大于|小于|低于|<)?\s*"
+    r"(?P<value>\d+(?:\.\d+)?)\s*"
+    r"(?P<unit>ms|毫秒|s|秒|min|分钟|%)",
+    re.IGNORECASE,
+)
+PROTOCOL_RE = re.compile(
+    r"(?<![A-Za-z])(HTTPS|HTTP|TCP|UDP|MQTT|WebSocket|WSS|WS|FTP|SFTP|SSH|gRPC)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+PLACEHOLDER_RE = re.compile(
+    r"(XX|xx|待定|待补充|待确认|TBD|TODO|占位|未知)",
+    re.IGNORECASE,
+)
+
+
+def _time_metrics(text: str) -> list[tuple[float, bool]]:
+    """提取时间指标，返回 (秒, 是否上限)。"""
+    metrics: list[tuple[float, bool]] = []
+    for match in METRIC_RE.finditer(text or ""):
+        unit = match.group("unit").lower()
+        value = float(match.group("value"))
+        if unit in ("ms", "毫秒"):
+            value /= 1000
+        elif unit in ("min", "分钟"):
+            value *= 60
+        elif unit == "%":
+            continue
+        else:
+            pass
+        tail = text[match.end() : match.end() + 4]
+        is_cap = bool(match.group("op")) or "以内" in tail
+        metrics.append((value, is_cap))
+    return metrics
+
+
 def apply_numeric_override(
     verdict: AtomVerdict,
     atom_text: str,
     element_text: str,
 ) -> AtomVerdict:
     """指标更差或缺失时用规则覆盖模型结论。"""
-    ...
+    atom_metrics = _time_metrics(atom_text)
+    element_metrics = _time_metrics(element_text)
+    if not atom_metrics or not element_metrics:
+        return verdict
+
+    atom_limit = min(value for value, _is_cap in atom_metrics)
+    element_value = max(value for value, _is_cap in element_metrics)
+    if element_value <= atom_limit:
+        return verdict
+
+    for link in verdict.links:
+        link.relation = Relation.CONTRADICT.value
+        link.confidence = 1.0
+        suffix = (
+            f"设计指标 {element_value:g}s 劣于需求上限 {atom_limit:g}s，"
+            "规则覆盖为 contradict"
+        )
+        link.rationale = (
+            f"{link.rationale}；{suffix}"
+            if link.rationale
+            else suffix
+        )
+    return verdict
 
 
 def apply_protocol_override(
@@ -257,7 +315,32 @@ def apply_protocol_override(
     element_text: str,
 ) -> AtomVerdict:
     """协议不兼容时用规则覆盖模型结论。"""
-    ...
+    atom_protocols = {
+        match.group(1).upper()
+        for match in PROTOCOL_RE.finditer(atom_text or "")
+    }
+    element_protocols = {
+        match.group(1).upper()
+        for match in PROTOCOL_RE.finditer(element_text or "")
+    }
+    if not atom_protocols or not element_protocols:
+        return verdict
+    if atom_protocols & element_protocols:
+        return verdict
+
+    for link in verdict.links:
+        link.relation = Relation.CONTRADICT.value
+        link.confidence = 1.0
+        suffix = (
+            f"协议不兼容：需求 {sorted(atom_protocols)}，"
+            f"设计 {sorted(element_protocols)}"
+        )
+        link.rationale = (
+            f"{link.rationale}；{suffix}"
+            if link.rationale
+            else suffix
+        )
+    return verdict
 
 
 def apply_placeholder_override(
@@ -266,7 +349,21 @@ def apply_placeholder_override(
     element_text: str,
 ) -> AtomVerdict:
     """设计只写占位符时压低判定等级。"""
-    ...
+    _ = atom_text
+    if not PLACEHOLDER_RE.search(element_text or ""):
+        return verdict
+
+    for link in verdict.links:
+        if link.relation == Relation.SATISFY.value:
+            link.relation = Relation.PARTIAL.value
+            link.confidence = min(link.confidence, 0.3)
+            suffix = "设计字段仍是占位符，降级为 partial"
+            link.rationale = (
+                f"{link.rationale}；{suffix}"
+                if link.rationale
+                else suffix
+            )
+    return verdict
 
 
 def finalize_links(verdict: AtomVerdict) -> AtomVerdict:
