@@ -493,6 +493,98 @@ def compute_diff(
     }
 
 
+def _create_fallback_atoms(
+    session: Session,
+    analysis_id: uuid.UUID,
+    units: list[RequirementUnit],
+) -> list[AtomicRequirement]:
+    """为每个尚无来源的单元创建一条兜底原子。"""
+    if not units:
+        return []
+
+    unit_ids = [unit.id for unit in units]
+    existing_sources = list(
+        session.exec(
+            select(AtomSource.unit_id).where(
+                AtomSource.unit_id.in_(unit_ids)
+            )
+        ).all()
+    )
+    covered = set(existing_sources)
+
+    atoms: list[AtomicRequirement] = []
+    sources: list[AtomSource] = []
+    for unit in units:
+        if unit.id in covered:
+            continue
+        text = (unit.raw_text or unit.description or "").strip()
+        if not text:
+            continue
+        atom = AtomicRequirement(
+            analysis_id=analysis_id,
+            text=text,
+            search_text=text,
+            kind=(unit.category or "other")[:32],
+            variant_count=1,
+            merge_method="unit_fallback",
+            order_index=len(atoms),
+        )
+        atoms.append(atom)
+        sources.append(
+            AtomSource(
+                atom_id=atom.id,
+                unit_id=unit.id,
+                seq=0,
+                span_text=text[:500],
+            )
+        )
+
+    if not atoms:
+        return []
+    session.add_all(atoms)
+    session.flush()
+    session.add_all(sources)
+    session.commit()
+    return atoms
+
+
+def _atoms_for_units(
+    session: Session,
+    units: list[RequirementUnit],
+) -> list[AtomicRequirement]:
+    """按单元顺序加载其来源原子（每个单元取第一个）。"""
+    if not units:
+        return []
+    unit_ids = [unit.id for unit in units]
+    sources = list(
+        session.exec(
+            select(AtomSource)
+            .where(AtomSource.unit_id.in_(unit_ids))
+            .order_by(AtomSource.seq)
+        ).all()
+    )
+    atom_ids = [source.atom_id for source in sources]
+    if not atom_ids:
+        return []
+    atoms = {
+        atom.id: atom
+        for atom in session.exec(
+            select(AtomicRequirement).where(
+                AtomicRequirement.id.in_(atom_ids)
+            )
+        ).all()
+    }
+    by_unit: dict[uuid.UUID, AtomicRequirement] = {}
+    for source in sources:
+        if source.unit_id not in by_unit and source.atom_id in atoms:
+            by_unit[source.unit_id] = atoms[source.atom_id]
+    return [
+        by_unit[unit.id]
+        for unit in units
+        if unit.id in by_unit
+    ]
+
+
 def _run_semantic_stage(
     session: Session,
     analysis: Analysis,
@@ -509,40 +601,17 @@ def _run_semantic_stage(
         unit for unit in units
         if unit.raw_text or unit.description
     ][:max_units]
-    atoms: list[AtomicRequirement] = []
-    sources: list[AtomSource] = []
-    titles: dict[uuid.UUID, str] = {}
-
-    for unit in selected_units:
-        text = (unit.raw_text or unit.description or "").strip()
-        if not text:
-            continue
-        atom = AtomicRequirement(
-            analysis_id=analysis.id,
-            text=text,
-            search_text=text,
-            kind=unit.category or "other",
-            variant_count=1,
-            order_index=len(atoms),
-        )
-        atoms.append(atom)
-        sources.append(
-            AtomSource(
-                atom_id=atom.id,
-                unit_id=unit.id,
-                seq=len(atoms) - 1,
-                span_text=text[:500],
-            )
-        )
-        titles[atom.id] = unit.title or unit.section_title or ""
-
+    _create_fallback_atoms(session, analysis.id, selected_units)
+    atoms = _atoms_for_units(session, selected_units)
     if not atoms:
         return {"enabled": False, "atoms": 0, "mappings": 0}
 
-    session.add_all(atoms)
-    session.flush()
-    session.add_all(sources)
-    session.commit()
+    titles: dict[uuid.UUID, str] = {
+        atom.id: (
+            unit.title or unit.section_title or ""
+        )
+        for atom, unit in zip(atoms, selected_units, strict=False)
+    }
 
     for element in elements[:20]:
         prepare_elements_for_retrieval([element], embedder)
@@ -718,6 +787,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
         units = _read_units(requirement_blocks, analysis_id)
         session.add_all(units)
         session.commit()
+        atoms = _create_fallback_atoms(session, analysis_id, units)
 
         _update(session, analysis, 70, "design")
         elements = _read_elements(design_blocks, analysis_id)
@@ -738,6 +808,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "structure_parsed": True,
             "units": len(units),
             "elements": len(elements),
+            "atoms": len(atoms),
             "findings": 0,
             "dirty": False,
             "parsed_at": datetime.now(UTC).isoformat(),
@@ -825,6 +896,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         units = _read_units(requirement_blocks, analysis_id)
         session.add_all(units)
         session.commit()
+        atoms = _create_fallback_atoms(session, analysis_id, units)
 
         _update(session, analysis, 55, "design")
         elements = _read_elements(design_blocks, analysis_id)
@@ -888,6 +960,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "units": len(units),
             "elements": len(elements),
             "findings": len(findings_by_code_source),
+            "atoms": len(atoms),
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
             "semantic": semantic_stats,
