@@ -10,7 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import type { AtomSource } from "@/hooks/useAnalysis"
-import { requirementUnitNumber } from "@/lib/units"
+import { requirementCategoryLabel, requirementUnitNumber } from "@/lib/units"
 
 interface UnitDetailPanelProps {
   unit: RequirementUnit | null
@@ -61,7 +61,7 @@ export function UnitDetailPanel({
           {unit.title || unit.external_id || "需求单元"}
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          {requirementUnitNumber(unit)} · {unit.category || "other"}
+          {requirementUnitNumber(unit)} · {requirementCategoryLabel(unit.category)}
         </p>
       </CardHeader>
       <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
@@ -69,7 +69,7 @@ export function UnitDetailPanel({
           <Field label="编号" value={requirementUnitNumber(unit)} />
           <Field label="章节" value={unit.section_no} />
           <Field label="章节标题" value={unit.section_title} />
-          <Field label="分类" value={unit.category} />
+          <Field label="分类" value={requirementCategoryLabel(unit.category)} />
           <Field label="域" value={unit.domain} />
           <Field label="容器" value={unit.is_container ? "是" : "否"} />
         </section>

@@ -30,6 +30,93 @@ from app.services.prompts import (
 )
 from app.services.retrieval import BM25FieldIndex, rrf_fuse
 
+CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "security",
+        ("安全", "权限", "认证", "授权", "加密", "解密", "登录", "口令", "审计"),
+    ),
+    (
+        "interface",
+        ("接口", "api", "http", "https", "tcp", "udp", "协议", "通信", "报文"),
+    ),
+    (
+        "performance",
+        (
+            "性能",
+            "响应时间",
+            "响应",
+            "延迟",
+            "时延",
+            "吞吐",
+            "并发",
+            "精度",
+            "准确率",
+            "效率",
+            "实时性",
+            "容量",
+            "负载",
+        ),
+    ),
+    (
+        "data",
+        (
+            "数据",
+            "数据库",
+            "存储",
+            "查询",
+            "表",
+            "字段",
+            "同步",
+            "备份",
+            "导入",
+            "导出",
+            "记录",
+        ),
+    ),
+    (
+        "ui",
+        ("界面", "页面", "显示", "展示", "可视化", "交互", "视图", "图表"),
+    ),
+    (
+        "constraint",
+        ("约束", "限制", "不得超过", "不少于", "兼容", "标准", "规范"),
+    ),
+    (
+        "functional",
+        (
+            "功能",
+            "支持",
+            "实现",
+            "提供",
+            "能够",
+            "管理",
+            "监测",
+            "预测",
+            "控制",
+            "计算",
+            "处理",
+            "仿真",
+            "识别",
+            "生成",
+            "采集",
+            "传输",
+        ),
+    ),
+)
+
+
+def classify_requirement(*texts: str | None) -> str:
+    """按章节标题和需求描述判断需求分类。
+
+    规则按安全、接口、性能、数据、界面、约束、功能的顺序匹配；
+    没有任何关键词时归为 other。
+    """
+    haystack = " ".join(part for part in texts if part).lower()
+    for category, keywords in CATEGORY_KEYWORDS:
+        if any(keyword in haystack for keyword in keywords):
+            return category
+    return "other"
+
 
 class Decision(BaseModel):
     """一个候选块的需求判定结果。"""

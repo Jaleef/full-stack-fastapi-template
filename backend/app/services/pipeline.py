@@ -50,7 +50,7 @@ from app.services.mapping import (
     validate_refs,
 )
 from app.services.parsing import Profile, assign_sections
-from app.services.requirements import prepare_atoms_for_merge
+from app.services.requirements import classify_requirement, prepare_atoms_for_merge
 from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 
@@ -134,6 +134,10 @@ def _read_units(
                         raw_text=description,
                         section_no=section.number or None,
                         section_title=section.title or None,
+                        category=classify_requirement(
+                            section.title,
+                            description,
+                        ),
                         domain=unit_domain(section, description),
                         order_index=block.index + len(units),
                     )
@@ -163,6 +167,7 @@ def _read_units(
                 raw_text=description,
                 section_no=section.number or None,
                 section_title=section.title or None,
+                category=classify_requirement(section.title, description),
                 domain=unit_domain(section, description),
                 order_index=block.index,
             )

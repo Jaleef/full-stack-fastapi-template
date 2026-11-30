@@ -1,3 +1,20 @@
+export const REQUIREMENT_CATEGORY_LABELS: Record<string, string> = {
+  functional: "功能",
+  performance: "性能",
+  interface: "接口",
+  data: "数据",
+  security: "安全",
+  ui: "界面",
+  constraint: "约束",
+  other: "其他",
+  clause: "条款",
+}
+
+export function requirementCategoryLabel(category?: string | null): string {
+  if (!category) return "-"
+  return REQUIREMENT_CATEGORY_LABELS[category] ?? category
+}
+
 /**
  * 需求单元展示编号。
  *
