@@ -21,6 +21,8 @@ def _analysis_or_404(session: SessionDep, analysis_id: uuid.UUID) -> Analysis:
     analysis = session.get(Analysis, analysis_id)
     if analysis is None:
         raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行，暂不能编辑")
     return analysis
 
 
@@ -107,6 +109,7 @@ def update_element(
     payload: ElementUpdate,
 ) -> DesignElement:
     """更新设计要素。"""
+    _analysis_or_404(session, analysis_id)
     element = _element_or_404(session, analysis_id, element_id)
     data = payload.model_dump(exclude_unset=True)
     if not data:
@@ -145,6 +148,7 @@ def delete_element(
     element_id: uuid.UUID,
 ) -> dict[str, str]:
     """删除设计要素，并清理其映射边。"""
+    _analysis_or_404(session, analysis_id)
     element = _element_or_404(session, analysis_id, element_id)
     session.exec(
         delete(AtomMapping).where(AtomMapping.element_id == element.id)

@@ -27,6 +27,8 @@ def _analysis_or_404(session: SessionDep, analysis_id: uuid.UUID) -> Analysis:
     analysis = session.get(Analysis, analysis_id)
     if analysis is None:
         raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行，暂不能编辑")
     return analysis
 
 
@@ -165,6 +167,7 @@ def update_unit(
     payload: UnitUpdate,
 ) -> RequirementUnit:
     """更新需求单元，并同步兜底原子。"""
+    _analysis_or_404(session, analysis_id)
     unit = _unit_or_404(session, analysis_id, unit_id)
     data = payload.model_dump(exclude_unset=True)
     if not data:
@@ -205,6 +208,7 @@ def delete_unit(
     unit_id: uuid.UUID,
 ) -> dict[str, str]:
     """删除需求单元，并清理其原子来源与孤立原子。"""
+    _analysis_or_404(session, analysis_id)
     unit = _unit_or_404(session, analysis_id, unit_id)
     sources = list(
         session.exec(
