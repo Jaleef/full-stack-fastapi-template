@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
@@ -66,24 +67,124 @@ def _update(
     session.commit()
 
 
+def _page_range_for(
+    analysis: Analysis,
+    role: str,
+    default_start: int,
+    default_end: int | None,
+) -> tuple[int, int | None]:
+    """配置优先，否则使用 .env 页范围。"""
+    role_config = (analysis.config or {}).get(role)
+    if not isinstance(role_config, dict):
+        return default_start, default_end
+    start = int(role_config.get("page_start", default_start))
+    end_value = role_config.get("page_end", default_end or 0)
+    end = int(end_value) if end_value not in (None, 0) else None
+    return max(1, start), end
+
+
 def _read_units(
     blocks,
     analysis_id: uuid.UUID,
 ) -> list[RequirementUnit]:
-    """从需求表抽取单元。"""
+    """从需求表或英文条款段落抽取单元。"""
+
+    def is_description_label(value: str) -> bool:
+        label = (value or "").strip()
+        normalized = re.sub(r"\s+", "", label).lower()
+        return (
+            "需求描述" in label
+            or normalized in {"requirementdescription", "description"}
+        )
+
+    def is_id_label(value: str) -> bool:
+        normalized = re.sub(r"\s+", "", value or "").lower()
+        return normalized in {
+            "需求id",
+            "requirementid",
+            "reqid",
+        }
+
+    def is_parent_label(value: str) -> bool:
+        normalized = re.sub(r"\s+", "", value or "").lower()
+        return normalized in {
+            "父需求id",
+            "parentid",
+            "parentrequirementid",
+        }
+
     units: list[RequirementUnit] = []
     for block, section in assign_sections(blocks):
         if block.kind != BlockKind.TABLE or not block.table:
             continue
+
+        header = block.table[0] if block.table else []
+        description_index = next(
+            (
+                index
+                for index, cell in enumerate(header)
+                if is_description_label(cell)
+            ),
+            None,
+        )
+        if description_index is not None:
+            id_index = next(
+                (
+                    index
+                    for index, cell in enumerate(header)
+                    if is_id_label(cell)
+                ),
+                None,
+            )
+            parent_index = next(
+                (
+                    index
+                    for index, cell in enumerate(header)
+                    if is_parent_label(cell)
+                ),
+                None,
+            )
+            for row in block.table[1:]:
+                if len(row) <= description_index:
+                    continue
+                description = row[description_index].strip()
+                if not description:
+                    continue
+                external_id = (
+                    row[id_index].strip()
+                    if id_index is not None and len(row) > id_index
+                    else ""
+                )
+                parent_id = (
+                    row[parent_index].strip()
+                    if parent_index is not None and len(row) > parent_index
+                    else ""
+                )
+                units.append(
+                    RequirementUnit(
+                        analysis_id=analysis_id,
+                        unit_key=f"req:{section.number}:{block.index}:{len(units)}",
+                        external_id=external_id or None,
+                        parent_external_id=parent_id or None,
+                        title=section.title or None,
+                        description=description,
+                        raw_text=description,
+                        section_no=section.number or None,
+                        section_title=section.title or None,
+                        order_index=block.index + len(units),
+                    )
+                )
+            continue
+
         if not any(
-            row and row[0] and "需求描述" in row[0]
+            row and row[0] and is_description_label(row[0])
             for row in block.table
         ):
             continue
 
         description = ""
         for row in block.table:
-            if len(row) >= 2 and "需求描述" in row[0]:
+            if len(row) >= 2 and is_description_label(row[0]):
                 description = row[1].strip()
                 break
         if not description:
@@ -92,8 +193,11 @@ def _read_units(
         external_id = ""
         parent_id = ""
         for row in block.table:
-            if len(row) >= 4 and "需求ID" in row[0]:
+            if len(row) >= 2 and is_id_label(row[0]):
                 external_id = row[1].strip()
+            if len(row) >= 2 and is_parent_label(row[0]):
+                parent_id = row[1].strip()
+            if len(row) >= 4 and is_id_label(row[0]):
                 parent_id = row[3].strip()
                 break
 
@@ -111,6 +215,41 @@ def _read_units(
                 order_index=block.index,
             )
         )
+
+    if units:
+        return units
+
+    for block, section in assign_sections(blocks):
+        if block.kind != BlockKind.PARAGRAPH:
+            continue
+        text = block.text.strip()
+        if len(text) < 20 or not re.search(
+            r"\b(shall|must|should)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            continue
+        external = re.match(
+            r"\b([A-Z]{2,}(?:-[A-Z0-9]+)*-\d+)\b",
+            text,
+        )
+        units.append(
+            RequirementUnit(
+                analysis_id=analysis_id,
+                unit_key=f"clause:{section.number}:{block.index}",
+                external_id=external.group(1) if external else None,
+                title=section.title or None,
+                description=text,
+                raw_text=text,
+                section_no=section.number or None,
+                section_title=section.title or None,
+                category="clause",
+                order_index=block.index,
+            )
+        )
+        if len(units) >= 50:
+            break
+
     return units
 
 
@@ -539,18 +678,30 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             raise ValueError("缺少 requirements 或 design 文档")
 
         _update(session, analysis, 15, "parse")
+        requirement_start, requirement_end = _page_range_for(
+            analysis,
+            "requirements",
+            settings.REQUIREMENT_PAGE_START,
+            settings.REQUIREMENT_PAGE_END or None,
+        )
+        design_start, design_end = _page_range_for(
+            analysis,
+            "design",
+            settings.DESIGN_PAGE_START,
+            settings.DESIGN_PAGE_END or None,
+        )
         requirement_blocks = list(
             iter_blocks(
                 by_role["requirements"].stored_path,
-                page_start=settings.REQUIREMENT_PAGE_START,
-                page_end=settings.REQUIREMENT_PAGE_END or None,
+                page_start=requirement_start,
+                page_end=requirement_end,
             )
         )
         design_blocks = list(
             iter_blocks(
                 by_role["design"].stored_path,
-                page_start=settings.DESIGN_PAGE_START,
-                page_end=settings.DESIGN_PAGE_END or None,
+                page_start=design_start,
+                page_end=design_end,
             )
         )
 

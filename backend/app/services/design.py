@@ -50,17 +50,26 @@ def rule_kind(
     if block.kind == BlockKind.TABLE and block.table:
         rows = block.table
         header = " ".join(_norm(cell) for cell in rows[0])
+        header_lower = header.lower()
 
         if "字段名称" in header or "字段类型" in header:
             return DesignKind.DATA_TABLE
-        if "key" in header.lower() and "index" in header.lower():
+        if "fieldname" in header_lower or "fieldtype" in header_lower:
+            return DesignKind.DATA_TABLE
+        if "key" in header_lower and "index" in header_lower:
             return DesignKind.DATA_TABLE
         if any(key in header for key in ("约束", "开发环境", "限制")):
+            return DesignKind.CONSTRAINT
+        if any(
+            key in header_lower
+            for key in ("constraint", "environment", "limitation")
+        ):
             return DesignKind.CONSTRAINT
 
         first_column = " ".join(
             _norm(row[0]) for row in rows[:8] if row
         )
+        first_lower = first_column.lower()
         if any(
             key in first_column
             for key in (
@@ -69,6 +78,17 @@ def rule_kind(
                 "子功能编号",
                 "模块名称",
                 "功能名称",
+            )
+        ):
+            return DesignKind.MODULE
+        if any(
+            key in first_lower
+            for key in (
+                "moduleid",
+                "submoduleid",
+                "functionid",
+                "modulename",
+                "functionname",
             )
         ):
             return DesignKind.MODULE
@@ -97,29 +117,99 @@ class DesignDecision(BaseModel):
 
 
 MODULE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "code": ("模块编号", "功能编号"),
-    "subcode": ("子模块编号", "子功能编号", "子功能代码"),
-    "name": ("模块名称", "子模块名称", "功能名称", "模块名"),
-    "description": ("功能描述", "模块描述", "描述", "功能说明"),
-    "interface": ("接口", "接口名称", "接口定义"),
-    "input": ("输入", "输入项", "输入参数"),
-    "output": ("输出", "输出项", "输出参数"),
-    "performance": ("性能", "性能指标", "性能要求"),
-    "constraints": ("限制条件", "约束", "约束条件", "限制"),
-    "test_points": ("测试要点", "测试规程", "测试要求"),
+    "code": ("模块编号", "功能编号", "ModuleID", "FunctionID"),
+    "subcode": (
+        "子模块编号",
+        "子功能编号",
+        "子功能代码",
+        "SubmoduleID",
+        "SubModuleID",
+        "SubID",
+    ),
+    "name": (
+        "模块名称",
+        "子模块名称",
+        "功能名称",
+        "模块名",
+        "ModuleName",
+        "FunctionName",
+        "Name",
+    ),
+    "description": (
+        "功能描述",
+        "模块描述",
+        "描述",
+        "功能说明",
+        "Description",
+        "FunctionDescription",
+        "ModuleDescription",
+        "Purpose",
+    ),
+    "interface": ("接口", "接口名称", "接口定义", "Interface", "API"),
+    "input": ("输入", "输入项", "输入参数", "Input", "Inputs"),
+    "output": ("输出", "输出项", "输出参数", "Output", "Outputs"),
+    "performance": (
+        "性能",
+        "性能指标",
+        "性能要求",
+        "Performance",
+        "PerformanceRequirement",
+    ),
+    "constraints": (
+        "限制条件",
+        "约束",
+        "约束条件",
+        "限制",
+        "Constraints",
+        "Constraint",
+        "Limitations",
+    ),
+    "test_points": (
+        "测试要点",
+        "测试规程",
+        "测试要求",
+        "TestPoints",
+        "TestProcedure",
+    ),
 }
 
 DATA_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "index": ("编号", "序号", "Index", "索引"),
-    "name": ("字段名称", "字段名"),
+    "index": (
+        "编号",
+        "序号",
+        "Index",
+        "索引",
+        "No",
+        "No.",
+        "Number",
+    ),
+    "name": ("字段名称", "字段名", "FieldName", "Field"),
     "key": ("Key", "文件键"),
-    "full_name": ("全称", "完整名称"),
-    "meaning": ("字段含义", "字段说明", "含义"),
-    "type": ("字段类型", "类型"),
-    "length": ("字段长度", "长度"),
-    "primary_key": ("是否主键", "主键"),
-    "default": ("默认值",),
-    "nullable": ("是否为空", "允许空", "是否可空"),
+    "full_name": ("全称", "完整名称", "FullName"),
+    "meaning": (
+        "字段含义",
+        "字段说明",
+        "含义",
+        "FieldMeaning",
+        "Description",
+        "Meaning",
+    ),
+    "type": ("字段类型", "类型", "FieldType", "Type"),
+    "length": ("字段长度", "长度", "Length"),
+    "primary_key": (
+        "是否主键",
+        "主键",
+        "PrimaryKey",
+        "PK",
+    ),
+    "default": ("默认值", "Default"),
+    "nullable": (
+        "是否为空",
+        "允许空",
+        "是否可空",
+        "Nullable",
+        "AllowNull",
+    ),
 }
 
 

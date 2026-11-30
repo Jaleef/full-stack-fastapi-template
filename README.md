@@ -108,4 +108,4 @@ uv run pytest -q
 
 实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
 
-当前进行到 **I2（异构夹具）**，I1 已完成样例端到端。
+当前进行到 **I3（文档与脚本）**，I2 已完成异构夹具。
