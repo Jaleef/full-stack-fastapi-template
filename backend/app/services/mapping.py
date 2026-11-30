@@ -372,7 +372,19 @@ def apply_placeholder_override(
 
 def finalize_links(verdict: AtomVerdict) -> AtomVerdict:
     """去重并限制单原子最多三条边。"""
-    ...
+    best: dict[str, LinkVerdict] = {}
+    for link in verdict.links:
+        current = best.get(link.element)
+        if current is None or link.confidence > current.confidence:
+            best[link.element] = link
+
+    verdict.links = sorted(
+        best.values(),
+        key=lambda link: (-link.confidence, link.element),
+    )[:3]
+    if not verdict.links:
+        verdict.unmatched = True
+    return verdict
 
 
 class ReverseVerdict(BaseModel):

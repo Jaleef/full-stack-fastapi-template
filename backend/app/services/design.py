@@ -858,7 +858,7 @@ def prepare_elements_for_retrieval(
 
     texts: list[str] = []
     for element in elements:
-        element.search_text = build_element_search_text(element)
+        element.search_text = build_element_search_text(element)[:1200]
         element.text_hash = hashlib.sha256(
             element.search_text.encode("utf-8")
         ).hexdigest()

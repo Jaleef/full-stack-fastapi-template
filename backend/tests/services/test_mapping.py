@@ -26,6 +26,7 @@ from app.services.mapping import (
     build_candidates,
     collect_findings,
     compute_coverage,
+    finalize_links,
     judge_atom,
     judge_orphan_element,
     pending_reviews,
@@ -615,3 +616,42 @@ def test_pending_reviews() -> None:
     )
 
     assert pending_reviews([open_link, accepted_link]) == [open_link]
+
+
+def test_finalize_links_deduplicates_and_limits() -> None:
+    """同一 element 只留最高置信度，最多三条边。"""
+    links = [
+        _link(
+            atom="系统应支持用户登录",
+            element="登录模块支持用户登录",
+            element_key="a",
+        ),
+        _link(
+            atom="系统应支持用户登录",
+            element="登录模块支持用户登录",
+            element_key="a",
+        ),
+        _link(
+            atom="系统应支持用户登录",
+            element="登录模块支持用户登录",
+            element_key="b",
+        ),
+        _link(
+            atom="系统应支持用户登录",
+            element="登录模块支持用户登录",
+            element_key="c",
+        ),
+        _link(
+            atom="系统应支持用户登录",
+            element="登录模块支持用户登录",
+            element_key="d",
+        ),
+    ]
+    links[1].confidence = 0.99
+    verdict = AtomVerdict(atom="系统应支持用户登录", links=links)
+
+    finalized = finalize_links(verdict)
+
+    assert len(finalized.links) == 3
+    assert finalized.links[0].element == "a"
+    assert finalized.links[0].confidence == 0.99

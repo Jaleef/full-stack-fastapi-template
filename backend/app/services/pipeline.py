@@ -17,6 +17,7 @@ from app.models import (
     AnalysisDocument,
     AtomicRequirement,
     AtomMapping,
+    AtomSource,
     DesignElement,
     Finding,
     ParseDecision,
@@ -33,10 +34,23 @@ from app.services.design import (
     extract_data_table,
     extract_module,
     extract_page,
+    infer_domain,
+    prepare_elements_for_retrieval,
     rule_kind,
 )
 from app.services.docx_reader import iter_blocks
+from app.services.llm import build_client, build_embedding_client
+from app.services.mapping import (
+    apply_cross_domain_guard,
+    collect_findings,
+    finalize_links,
+    judge_atom,
+    validate_evidence,
+    validate_refs,
+)
 from app.services.parsing import Profile, assign_sections
+from app.services.requirements import prepare_atoms_for_merge
+from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 
 def _update(
@@ -340,6 +354,159 @@ def compute_diff(
     }
 
 
+def _run_semantic_stage(
+    session: Session,
+    analysis: Analysis,
+    units: list[RequirementUnit],
+    elements: list[DesignElement],
+) -> dict:
+    """对前若干单元做真实检索与 LLM 裁决，生成原子和映射。"""
+    config = analysis.config or {}
+    max_units = max(1, min(int(config.get("semantic_units", 4)), 20))
+    client = build_client(settings)
+    embedder = build_embedding_client(settings)
+
+    selected_units = [
+        unit for unit in units
+        if unit.raw_text or unit.description
+    ][:max_units]
+    atoms: list[AtomicRequirement] = []
+    sources: list[AtomSource] = []
+    titles: dict[uuid.UUID, str] = {}
+
+    for unit in selected_units:
+        text = (unit.raw_text or unit.description or "").strip()
+        if not text:
+            continue
+        atom = AtomicRequirement(
+            analysis_id=analysis.id,
+            text=text,
+            search_text=text,
+            kind=unit.category or "other",
+            variant_count=1,
+            order_index=len(atoms),
+        )
+        atoms.append(atom)
+        sources.append(
+            AtomSource(
+                atom_id=atom.id,
+                unit_id=unit.id,
+                seq=len(atoms) - 1,
+                span_text=text[:500],
+            )
+        )
+        titles[atom.id] = unit.title or unit.section_title or ""
+
+    if not atoms:
+        return {"enabled": False, "atoms": 0, "mappings": 0}
+
+    session.add_all(atoms)
+    session.flush()
+    session.add_all(sources)
+    session.commit()
+
+    for element in elements[:20]:
+        prepare_elements_for_retrieval([element], embedder)
+    session.add_all(elements)
+    prepare_atoms_for_merge(atoms, embedder, titles)
+    session.add_all(atoms)
+    session.commit()
+
+    index = BM25FieldIndex(
+        [
+            {
+                "id": element.id,
+                "element_key": element.element_key,
+                "kind": element.kind,
+                "name": element.name,
+                "caption": element.caption or "",
+                "description": element.description or "",
+                "fields": element.fields or [],
+            }
+            for element in elements
+        ]
+    )
+    retriever = CandidateRetriever(session, index)
+    elements_by_key = {
+        element.element_key: element
+        for element in elements
+    }
+
+    mappings: list[AtomMapping] = []
+    for atom, unit in zip(atoms, selected_units, strict=False):
+        candidates = retriever.for_atom(analysis.id, atom, k=5)
+        if not candidates:
+            continue
+        verdict = judge_atom(
+            client,
+            atom.text,
+            unit.title or unit.section_title or "",
+            candidates,
+        )
+        verdict = validate_refs(verdict, candidates)
+        texts = {
+            candidate.element_key: (
+                candidate.text
+                or elements_by_key.get(candidate.element_key).description
+                or ""
+            )
+            for candidate in candidates
+            if elements_by_key.get(candidate.element_key) is not None
+        }
+        verdict = validate_evidence(verdict, atom.text, texts)
+        domain = unit.domain or infer_domain(unit.title or "")
+        verdict = apply_cross_domain_guard(
+            verdict,
+            domain,
+            {
+                key: element.domain or ""
+                for key, element in elements_by_key.items()
+            },
+        )
+        verdict = finalize_links(verdict)
+
+        for link in verdict.links:
+            element = elements_by_key.get(link.element)
+            if element is None:
+                continue
+            mappings.append(
+                AtomMapping(
+                    analysis_id=analysis.id,
+                    atom_id=atom.id,
+                    element_id=element.id,
+                    relation=link.relation,
+                    confidence=link.confidence,
+                    method="llm",
+                    rationale=link.rationale,
+                    evidence={
+                        "atom": link.evidence.atom,
+                        "element": link.evidence.element,
+                    },
+                    review_status="open",
+                )
+            )
+
+    session.add_all(mappings)
+    session.commit()
+
+    semantic_findings = collect_findings(
+        analysis.id,
+        atoms,
+        elements,
+        mappings,
+    )
+    session.add_all(semantic_findings)
+    session.commit()
+
+    return {
+        "enabled": True,
+        "units": len(selected_units),
+        "atoms": len(atoms),
+        "mappings": len(mappings),
+        "findings": len(semantic_findings),
+    }
+
+
 def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     """同步执行规则流水线，期间持续写进度。"""
     analysis = session.get(Analysis, analysis_id)
@@ -397,6 +564,20 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         session.add_all(elements)
         session.commit()
 
+        semantic_stats: dict = {"enabled": False}
+        if (
+            (analysis.config or {}).get("semantic")
+            and settings.llm_enabled
+            and settings.embedding_enabled
+        ):
+            _update(session, analysis, 60, "semantic")
+            semantic_stats = _run_semantic_stage(
+                session,
+                analysis,
+                units,
+                elements,
+            )
+
         _update(session, analysis, 65, "audit")
         decisions = _build_decisions(
             analysis_id,
@@ -424,17 +605,25 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         session.commit()
         _update(session, analysis, 90, "aggregate")
 
-        findings_by_code = Counter(item.code for item in findings)
+        findings_by_code_source = list(
+            session.exec(
+                select(Finding).where(Finding.analysis_id == analysis_id)
+            ).all()
+        )
+        findings_by_code = Counter(
+            item.code for item in findings_by_code_source
+        )
         findings_by_severity = Counter(
-            item.severity.value for item in findings
+            item.severity for item in findings_by_code_source
         )
         analysis.stats = {
             **(analysis.stats or {}),
             "units": len(units),
             "elements": len(elements),
-            "findings": len(findings),
+            "findings": len(findings_by_code_source),
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
+            "semantic": semantic_stats,
         }
         if analysis.previous_id:
             analysis.diff = compute_diff(

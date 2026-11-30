@@ -351,6 +351,7 @@ def update_analysis_config(
         raise HTTPException(status_code=400, detail="分析缺少文档")
 
     merged: dict[str, Any] = dict(analysis.config or {})
+    role_keys = {"source", "fields", "page_start", "page_end"}
     if any(role in config for role in ("requirements", "design")):
         for role in ("requirements", "design"):
             incoming = config.get(role)
@@ -359,9 +360,20 @@ def update_analysis_config(
             if not isinstance(incoming, dict):
                 raise HTTPException(status_code=400, detail=f"{role} 配置必须是对象")
             merged[role] = {**_role_config(merged, role), **incoming}
+        for key, value in config.items():
+            if key not in {"requirements", "design"}:
+                merged[key] = value
     else:
+        role_config = {
+            key: value
+            for key, value in config.items()
+            if key in role_keys
+        }
+        for key, value in config.items():
+            if key not in role_keys:
+                merged[key] = value
         for role in ("requirements", "design"):
-            merged[role] = {**_role_config(merged, role), **config}
+            merged[role] = {**_role_config(merged, role), **role_config}
 
     by_role = {document.role: document for document in documents}
     document_stats: list[dict[str, Any]] = []
