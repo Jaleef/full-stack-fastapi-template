@@ -23,8 +23,10 @@ def _parsed_sample(client: TestClient, tmp_path) -> tuple[str, list[dict]]:
 def test_parse_creates_one_fallback_atom_per_unit(
     client: TestClient,
     tmp_path,
+    no_llm,
 ) -> None:
-    """解析后每个单元都应有兜底原子与来源。"""
+    """LLM 不可用时每个单元仍有一条兜底原子与来源。"""
+    _ = no_llm
     analysis_id, units = _parsed_sample(client, tmp_path)
 
     atoms = client.get(
@@ -35,7 +37,7 @@ def test_parse_creates_one_fallback_atom_per_unit(
     ).json()
 
     assert len(atoms) == len(units)
-    assert all(atom["merge_method"] == "unit_fallback" for atom in atoms)
+    assert all(atom["kind"] == "other" for atom in atoms)
     assert len(sources) == len(units)
     assert {source["unit_id"] for source in sources} == {
         unit["id"] for unit in units
@@ -43,11 +45,13 @@ def test_parse_creates_one_fallback_atom_per_unit(
     assert all(source["span_text"] for source in sources)
 
 
-def test_edit_unit_syncs_fallback_atom(
+def test_edit_unit_keeps_llm_atom_unchanged(
     client: TestClient,
     tmp_path,
+    no_llm,
 ) -> None:
-    """编辑单元后其兜底原子文本应同步。"""
+    """编辑单元不应覆盖已经生成的原子；手工兜底同步由编辑接口负责。"""
+    _ = no_llm
     analysis_id, units = _parsed_sample(client, tmp_path)
     unit = units[0]
 
@@ -73,5 +77,5 @@ def test_edit_unit_syncs_fallback_atom(
     ).json()
     atom = next(item for item in atoms if item["id"] == atom_id)
 
-    assert atom["text"] == "手工修改后的需求描述。"
-    assert atom["merge_method"] == "unit_fallback"
+    assert atom["text"] != "手工修改后的需求描述。"
+    assert atom["kind"] == "other"

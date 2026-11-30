@@ -137,8 +137,8 @@ def render_markdown(session: Session, analysis_id: uuid.UUID) -> str:
             "",
             "## 需求单元",
             "",
-            "| 编号 | 标题 | 描述 | 分类 | 域 | 章节 |",
-            "|---|---|---|---|---|---|",
+            "| 编号 | 标题 | 描述 | 域 | 章节 |",
+            "|---|---|---|---|---|",
         ]
     )
     for unit in units:
@@ -146,11 +146,10 @@ def render_markdown(session: Session, analysis_id: uuid.UUID) -> str:
             f"| {_escape(unit.unit_key)} | "
             f"{_escape(unit.title or unit.description)} | "
             f"{_escape((unit.description or '')[:160])} | "
-            f"{_escape(unit.category)} | {_escape(unit.domain)} | "
-            f"{_escape(unit.section_no)} |"
+            f"{_escape(unit.domain)} | {_escape(unit.section_no)} |"
         )
     if not units:
-        lines.append("| - | 无需求单元 | - | - | - | - |")
+        lines.append("| - | 无需求单元 | - | - | - |")
 
     lines.extend(
         [

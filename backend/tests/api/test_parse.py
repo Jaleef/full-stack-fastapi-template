@@ -12,8 +12,10 @@ from app.core.config import settings
 def test_parse_creates_units_and_elements_without_findings(
     client: TestClient,
     tmp_path,
+    no_llm,
 ) -> None:
     """结构解析应生成单元/要素/判定，但不生成问题。"""
+    _ = no_llm
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
 
@@ -52,6 +54,7 @@ def test_parse_creates_units_and_elements_without_findings(
     assert first["parent_external_id"] is None
     assert first["section_no"]
     assert first["section_title"]
+    assert first["category"] is None
     assert any(unit["domain"] for unit in units)
 
 

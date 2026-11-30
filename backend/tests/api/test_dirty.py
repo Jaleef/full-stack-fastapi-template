@@ -76,8 +76,9 @@ def test_element_crud_marks_analysis_dirty(
     assert updated["status"] == "parsed"
 
 
-def test_parse_clears_dirty(client: TestClient, tmp_path) -> None:
+def test_parse_clears_dirty(client: TestClient, tmp_path, no_llm) -> None:
     """重新解析结构后 dirty 应清除。"""
+    _ = no_llm
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]

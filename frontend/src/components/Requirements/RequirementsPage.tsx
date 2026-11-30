@@ -23,18 +23,6 @@ interface RequirementsPageProps {
   analysisId: string
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  functional: "功能",
-  performance: "性能",
-  interface: "接口",
-  data: "数据",
-  security: "安全",
-  ui: "界面",
-  constraint: "约束",
-  other: "其他",
-  clause: "条款",
-}
-
 export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const { data: units = [], isLoading, isError } = useUnits(analysisId)
   const { data: atoms = [] } = useAtoms(analysisId)
@@ -44,7 +32,6 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
   const [query, setQuery] = useState("")
-  const [category, setCategory] = useState("all")
   const [domain, setDomain] = useState("all")
   const [selected, setSelected] = useState<RequirementUnit | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -66,17 +53,6 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
     return result
   }, [sources, atomsById])
 
-  const categories = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          (units as RequirementUnit[])
-            .map((unit) => unit.category)
-            .filter((value): value is string => Boolean(value)),
-        ),
-      ).sort(),
-    [units],
-  )
   const domains = useMemo(
     () =>
       Array.from(
@@ -92,14 +68,13 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const filtered = useMemo(() => {
     const text = query.trim().toLowerCase()
     return (units as RequirementUnit[]).filter((unit) => {
-      if (category !== "all" && unit.category !== category) return false
       if (domain !== "all" && unit.domain !== domain) return false
       if (!text) return true
       return [unit.title, unit.unit_key, unit.description]
         .filter(Boolean)
         .some((value) => value?.toLowerCase().includes(text))
     })
-  }, [units, query, category, domain])
+  }, [units, query, domain])
 
   const structureParsed = Boolean(analysis?.stats?.structure_parsed)
   const needsSectionRefresh =
@@ -182,19 +157,6 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
               />
             </div>
             <select
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
-              aria-label="分类过滤"
-              className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
-            >
-              <option value="all">全部分类</option>
-              {categories.map((item) => (
-                <option key={item} value={item}>
-                  {CATEGORY_LABELS[item] ?? item}
-                </option>
-              ))}
-            </select>
-            <select
               value={domain}
               onChange={(event) => setDomain(event.target.value)}
               aria-label="域过滤"
@@ -225,7 +187,6 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
                       编号
                     </th>
                     <th className="px-3 py-2 font-medium">标题</th>
-                    <th className="px-3 py-2 font-medium">分类</th>
                     <th className="px-3 py-2 font-medium">域</th>
                     <th className="px-3 py-2 font-medium">章节</th>
                     <th className="px-3 py-2 font-medium">原子</th>
@@ -253,11 +214,6 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
                         </p>
                       </td>
                       <td className="px-3 py-2 align-top text-xs">
-                        {CATEGORY_LABELS[unit.category ?? ""] ??
-                          unit.category ??
-                          "-"}
-                      </td>
-                      <td className="px-3 py-2 align-top text-xs">
                         {unit.domain || "-"}
                       </td>
                       <td className="px-3 py-2 align-top text-xs text-muted-foreground">
@@ -276,7 +232,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
                   {filtered.length === 0 && (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={5}
                         className="px-3 py-8 text-center text-sm text-muted-foreground"
                       >
                         {structureParsed

@@ -58,10 +58,10 @@ export function UnitDetailPanel({
     <Card className="flex h-full min-h-[420px] flex-col overflow-hidden">
       <CardHeader className="shrink-0 border-b">
         <CardTitle className="text-base">
-          {unit.title || unit.external_id || "需求单元"}
+          {unit.title || "需求单元"}
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          {requirementUnitNumber(unit)} · {requirementCategoryLabel(unit.category)}
+          {requirementUnitNumber(unit)} · 需求单元
         </p>
       </CardHeader>
       <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
@@ -69,7 +69,6 @@ export function UnitDetailPanel({
           <Field label="编号" value={requirementUnitNumber(unit)} />
           <Field label="章节" value={unit.section_no} />
           <Field label="章节标题" value={unit.section_title} />
-          <Field label="分类" value={requirementCategoryLabel(unit.category)} />
           <Field label="域" value={unit.domain} />
           <Field label="容器" value={unit.is_container ? "是" : "否"} />
         </section>
@@ -96,7 +95,7 @@ export function UnitDetailPanel({
               >
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span className="rounded bg-muted px-1.5 py-0.5">
-                    {atom.kind}
+                    {requirementCategoryLabel(atom.kind)}
                   </span>
                   {atom.merge_method && (
                     <span className="rounded bg-muted px-1.5 py-0.5">

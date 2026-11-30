@@ -29,7 +29,6 @@ interface UnitFormDialogProps {
 interface FormState {
   title: string
   description: string
-  category: string
   domain: string
   section_no: string
   section_title: string
@@ -39,30 +38,17 @@ interface FormState {
 const EMPTY_FORM: FormState = {
   title: "",
   description: "",
-  category: "functional",
   domain: "",
   section_no: "",
   section_title: "",
   is_container: false,
 }
 
-const CATEGORIES = [
-  ["functional", "功能"],
-  ["performance", "性能"],
-  ["interface", "接口"],
-  ["data", "数据"],
-  ["security", "安全"],
-  ["ui", "界面"],
-  ["constraint", "约束"],
-  ["other", "其他"],
-] as const
-
 function toForm(unit?: RequirementUnit | null): FormState {
   if (!unit) return EMPTY_FORM
   return {
     title: unit.title ?? "",
     description: unit.description ?? "",
-    category: unit.category ?? "other",
     domain: unit.domain ?? "",
     section_no: unit.section_no ?? "",
     section_title: unit.section_title ?? "",
@@ -101,7 +87,6 @@ export function UnitFormDialog({
     const base = {
       title: form.title.trim() || null,
       description,
-      category: form.category || null,
       domain: form.domain.trim() || null,
       section_no: form.section_no.trim() || null,
       section_title: form.section_title.trim() || null,
@@ -157,22 +142,6 @@ export function UnitFormDialog({
               placeholder="登录需求"
               disabled={busy}
             />
-          </label>
-          <label htmlFor="unit-category" className="space-y-1 text-sm">
-            <span className="font-medium">分类</span>
-            <select
-              id="unit-category"
-              value={form.category}
-              onChange={(event) => update("category", event.target.value)}
-              disabled={busy}
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-            >
-              {CATEGORIES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
           </label>
           <label htmlFor="unit-domain" className="space-y-1 text-sm">
             <span className="font-medium">域</span>

@@ -32,11 +32,6 @@ function ReportPage() {
   const { data: findings = [] } = useFindings(analysisId)
   const { data: mappings = [] } = useMappings(analysisId)
 
-  const categories = new Map<string, number>()
-  for (const unit of units) {
-    const key = unit.category || "other"
-    categories.set(key, (categories.get(key) ?? 0) + 1)
-  }
   const kinds = new Map<string, number>()
   for (const element of elements) {
     kinds.set(element.kind, (kinds.get(element.kind) ?? 0) + 1)
@@ -84,14 +79,8 @@ function ReportPage() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p className="text-muted-foreground">
-              共 {units.length} 条，覆盖 {categories.size} 个分类。
+              共 {units.length} 条需求单元。
             </p>
-            {[...categories.entries()].slice(0, 8).map(([key, value]) => (
-              <div key={key} className="flex justify-between border-t pt-1">
-                <span>{key}</span>
-                <span className="text-muted-foreground">{value}</span>
-              </div>
-            ))}
             <Button asChild variant="outline" size="sm">
               <Link
                 to="/analysis/$analysisId/requirements"

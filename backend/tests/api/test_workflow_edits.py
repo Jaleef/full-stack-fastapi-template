@@ -12,8 +12,10 @@ from app.core.config import settings
 def test_run_preserves_manual_unit_and_element_edits(
     client: TestClient,
     tmp_path,
+    no_llm,
 ) -> None:
     """一致性运行不得清空解析后手动编辑的单元和要素。"""
+    _ = no_llm
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]

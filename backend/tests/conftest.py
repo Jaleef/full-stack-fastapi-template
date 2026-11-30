@@ -22,6 +22,7 @@ from app.core.db import get_session
 from app.main import app
 from app.services.llm import (
     EmbeddingClient,
+    EmbeddingError,
     LLMClient,
     build_client,
     build_embedding_client,
@@ -106,10 +107,22 @@ def real_llm() -> LLMClient:
 
 @pytest.fixture(scope="session")
 def real_embedder() -> EmbeddingClient:
-    """真实向量客户端；未配置地址时跳过，不使用假 embedder。"""
+    """真实向量客户端；未配置或服务不可用时跳过。"""
     if not settings.embedding_enabled:
         pytest.skip("EMBEDDING_BASE_URL 未配置")
-    return build_embedding_client(settings)
+    client = build_embedding_client(settings)
+    try:
+        client.embed(["embedding health check"])
+    except EmbeddingError:
+        pytest.skip("embedding 服务当前不可用")
+    return client
+
+
+@pytest.fixture()
+def no_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """关闭外部 LLM/embedding，验证无外部服务时的解析兜底。"""
+    monkeypatch.setattr(settings, "LLM_API_KEY", "")
+    monkeypatch.setattr(settings, "EMBEDDING_BASE_URL", "")
 
 
 @pytest.fixture()

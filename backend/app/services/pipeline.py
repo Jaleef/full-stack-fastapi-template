@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 
 from sqlalchemy import delete
@@ -40,7 +41,12 @@ from app.services.design import (
     rule_kind,
 )
 from app.services.docx_reader import iter_blocks
-from app.services.llm import build_client, build_embedding_client
+from app.services.llm import (
+    EmbeddingError,
+    LLMError,
+    build_client,
+    build_embedding_client,
+)
 from app.services.mapping import (
     apply_cross_domain_guard,
     collect_findings,
@@ -50,7 +56,12 @@ from app.services.mapping import (
     validate_refs,
 )
 from app.services.parsing import Profile, assign_sections
-from app.services.requirements import classify_requirement, prepare_atoms_for_merge
+from app.services.requirements import (
+    AtomDraft,
+    build_atoms,
+    prepare_atoms_for_merge,
+    split_atoms,
+)
 from app.services.retrieval import BM25FieldIndex, CandidateRetriever
 
 
@@ -134,10 +145,6 @@ def _read_units(
                         raw_text=description,
                         section_no=section.number or None,
                         section_title=section.title or None,
-                        category=classify_requirement(
-                            section.title,
-                            description,
-                        ),
                         domain=unit_domain(section, description),
                         order_index=block.index + len(units),
                     )
@@ -167,7 +174,6 @@ def _read_units(
                 raw_text=description,
                 section_no=section.number or None,
                 section_title=section.title or None,
-                category=classify_requirement(section.title, description),
                 domain=unit_domain(section, description),
                 order_index=block.index,
             )
@@ -196,7 +202,6 @@ def _read_units(
                 section_no=section.number or None,
                 section_title=section.title or None,
                 domain=unit_domain(section, text),
-                category="clause",
                 order_index=block.index,
             )
         )
@@ -732,6 +737,82 @@ def _load_blocks(
     return requirement_blocks, design_blocks
 
 
+def _atomize_units(
+    session: Session,
+    units: list[RequirementUnit],
+    start_order: int,
+    client,
+    embedder,
+) -> int:
+    """逐单元调用 LLM 拆原子并分类，批量生成 embedding 后落库。"""
+    atoms: list[AtomicRequirement] = []
+    sources: list[AtomSource] = []
+    titles: dict[uuid.UUID, str] = {}
+    drafts_by_unit: dict[uuid.UUID, list[AtomDraft]] = {}
+
+    if client is not None:
+        workers = max(1, min(settings.LLM_CONCURRENCY, len(units)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {}
+            for unit in units:
+                text = (unit.raw_text or unit.description or "").strip()
+                if not text:
+                    continue
+                context = (
+                    f"{unit.section_title or ''} {unit.title or ''}"
+                ).strip()
+                futures[
+                    pool.submit(split_atoms, client, text, context)
+                ] = unit.id
+            for future in as_completed(futures):
+                unit_id = futures[future]
+                try:
+                    drafts_by_unit[unit_id] = future.result()
+                except LLMError:
+                    drafts_by_unit[unit_id] = []
+
+    for unit in units:
+        text = (unit.raw_text or unit.description or "").strip()
+        if not text:
+            continue
+
+        drafts = drafts_by_unit.get(unit.id, [])
+        if not drafts:
+            drafts = [
+                AtomDraft(
+                    text=text,
+                    spans=[text],
+                    kind="other",
+                    note="LLM 未返回原子，整段兜底",
+                )
+            ]
+
+        unit_atoms, unit_sources = build_atoms(unit, drafts)
+        for atom in unit_atoms:
+            titles[atom.id] = unit.title or unit.section_title or ""
+        atoms.extend(unit_atoms)
+        sources.extend(unit_sources)
+
+    if not atoms:
+        return 0
+
+    for offset, atom in enumerate(atoms):
+        atom.order_index = start_order + offset
+
+    if embedder is not None:
+        try:
+            prepare_atoms_for_merge(atoms, embedder, titles)
+        except EmbeddingError:
+            # 向量服务暂时不可用时仍保留原子，后续可重跑向量化
+            pass
+
+    session.add_all(atoms)
+    session.flush()
+    session.add_all(sources)
+    session.commit()
+    return len(atoms)
+
+
 def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
     """只执行结构解析：单元、要素、块判定，不运行一致性规则。"""
     analysis = session.get(Analysis, analysis_id)
@@ -755,11 +836,30 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
 
         _update(session, analysis, 45, "units")
         units = _read_units(requirement_blocks, analysis_id)
-        session.add_all(units)
-        session.commit()
-        atoms = _create_fallback_atoms(session, analysis_id, units)
+        atom_count = 0
+        if units:
+            client = build_client(settings) if settings.llm_enabled else None
+            embedder = (
+                build_embedding_client(settings)
+                if settings.embedding_enabled
+                else None
+            )
+            batch_size = max(1, settings.EXTRACT_BATCH_SIZE * 2)
+            for offset in range(0, len(units), batch_size):
+                batch = units[offset : offset + batch_size]
+                session.add_all(batch)
+                session.commit()
+                atom_count += _atomize_units(
+                    session,
+                    batch,
+                    atom_count,
+                    client,
+                    embedder,
+                )
+                progress = 45 + int(30 * min(offset + len(batch), len(units)) / len(units))
+                _update(session, analysis, progress, "atoms")
 
-        _update(session, analysis, 70, "design")
+        _update(session, analysis, 80, "design")
         elements = _read_elements(design_blocks, analysis_id)
         session.add_all(elements)
         session.commit()
@@ -778,7 +878,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "structure_parsed": True,
             "units": len(units),
             "elements": len(elements),
-            "atoms": len(atoms),
+            "atoms": atom_count,
             "findings": 0,
             "dirty": False,
             "parsed_at": datetime.now(UTC).isoformat(),

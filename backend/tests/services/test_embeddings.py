@@ -64,8 +64,11 @@ def test_embed_batch_with_real_service(real_embedder: EmbeddingClient) -> None:
     assert len({tuple(vector[:8]) for vector in vectors}) == len(texts)
 
 
-def test_embed_batch_size_one_with_real_service() -> None:
+def test_embed_batch_size_one_with_real_service(
+    real_embedder: EmbeddingClient,
+) -> None:
     """真实请求：batch_size=1 时分批仍返回全部结果。"""
+    _ = real_embedder
     client = EmbeddingClient(
         base_url=settings.EMBEDDING_BASE_URL,
         api_key=settings.EMBEDDING_API_KEY or None,
@@ -102,8 +105,9 @@ def test_embed_empty_input_does_not_request(real_embedder: EmbeddingClient) -> N
     assert real_embedder.embed([]) == []
 
 
-def test_real_service_dimension_mismatch() -> None:
+def test_real_service_dimension_mismatch(real_embedder: EmbeddingClient) -> None:
     """真实请求返回 1024 维时，配置成 3 维应抛维度错误。"""
+    _ = real_embedder
     client = EmbeddingClient(
         base_url=settings.EMBEDDING_BASE_URL,
         api_key=settings.EMBEDDING_API_KEY or None,
