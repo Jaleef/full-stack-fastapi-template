@@ -418,7 +418,7 @@ def _build_decisions(
 
 
 def _clear_results(session: Session, analysis_id: uuid.UUID) -> None:
-    """清空上一次运行结果，保留上传文档。"""
+    """清空全部派生数据，保留上传文档。"""
     for model in (
         Finding,
         AtomMapping,
@@ -427,6 +427,18 @@ def _clear_results(session: Session, analysis_id: uuid.UUID) -> None:
         RequirementUnit,
         ParseDecision,
     ):
+        session.exec(
+            delete(model).where(model.analysis_id == analysis_id)
+        )
+    session.commit()
+
+
+def _clear_consistency_results(
+    session: Session,
+    analysis_id: uuid.UUID,
+) -> None:
+    """只清理一致性结果，保留手动编辑的单元/要素/原子。"""
+    for model in (Finding, AtomMapping, ParseDecision):
         session.exec(
             delete(model).where(model.analysis_id == analysis_id)
         )
@@ -849,59 +861,55 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
 
     try:
         _update(session, analysis, 5, "clear")
-        _clear_results(session, analysis_id)
-
-        documents = list(
+        existing_units = list(
             session.exec(
-                select(AnalysisDocument).where(
-                    AnalysisDocument.analysis_id == analysis_id
+                select(RequirementUnit).where(
+                    RequirementUnit.analysis_id == analysis_id
                 )
             ).all()
         )
-        if len(documents) != 2:
-            raise ValueError("分析必须包含需求与设计两份文档")
-        by_role = {document.role: document for document in documents}
-        if "requirements" not in by_role or "design" not in by_role:
-            raise ValueError("缺少 requirements 或 design 文档")
+        existing_elements = list(
+            session.exec(
+                select(DesignElement).where(
+                    DesignElement.analysis_id == analysis_id
+                )
+            ).all()
+        )
+
+        if not existing_units and not existing_elements:
+            parse_structure(session, analysis_id)
+            analysis = session.get(Analysis, analysis_id)
+            if analysis is None:
+                raise ValueError("分析不存在")
+            analysis.status = "running"
+            analysis.progress = 5
+            analysis.stage = "clear"
+            session.add(analysis)
+            session.commit()
+
+        _clear_consistency_results(session, analysis_id)
 
         _update(session, analysis, 15, "parse")
-        requirement_start, requirement_end = _page_range_for(
-            analysis,
-            "requirements",
-            settings.REQUIREMENT_PAGE_START,
-            settings.REQUIREMENT_PAGE_END or None,
-        )
-        design_start, design_end = _page_range_for(
-            analysis,
-            "design",
-            settings.DESIGN_PAGE_START,
-            settings.DESIGN_PAGE_END or None,
-        )
-        requirement_blocks = list(
-            iter_blocks(
-                by_role["requirements"].stored_path,
-                page_start=requirement_start,
-                page_end=requirement_end,
-            )
-        )
-        design_blocks = list(
-            iter_blocks(
-                by_role["design"].stored_path,
-                page_start=design_start,
-                page_end=design_end,
-            )
-        )
+        requirement_blocks, design_blocks = _load_blocks(session, analysis)
 
         _update(session, analysis, 35, "units")
-        units = _read_units(requirement_blocks, analysis_id)
-        session.add_all(units)
-        session.commit()
-        atoms = _create_fallback_atoms(session, analysis_id, units)
+        units = list(
+            session.exec(
+                select(RequirementUnit)
+                .where(RequirementUnit.analysis_id == analysis_id)
+                .order_by(RequirementUnit.order_index)
+            ).all()
+        )
+        _create_fallback_atoms(session, analysis_id, units)
 
         _update(session, analysis, 55, "design")
-        elements = _read_elements(design_blocks, analysis_id)
-        session.add_all(elements)
-        session.commit()
+        elements = list(
+            session.exec(
+                select(DesignElement)
+                .where(DesignElement.analysis_id == analysis_id)
+                .order_by(DesignElement.order_index)
+            ).all()
+        )
 
         semantic_stats: dict = {"enabled": False}
         if (
@@ -955,12 +963,19 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         findings_by_severity = Counter(
             item.severity for item in findings_by_code_source
         )
+        atom_count = len(
+            session.exec(
+                select(AtomicRequirement.id).where(
+                    AtomicRequirement.analysis_id == analysis_id
+                )
+            ).all()
+        )
         analysis.stats = {
             **(analysis.stats or {}),
             "units": len(units),
             "elements": len(elements),
             "findings": len(findings_by_code_source),
-            "atoms": len(atoms),
+            "atoms": atom_count,
             "structure_parsed": True,
             "dirty": False,
             "findings_by_code": dict(findings_by_code),
