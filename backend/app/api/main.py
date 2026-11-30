@@ -2,10 +2,11 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import analyses, findings, mappings, utils
+from app.api.routes import analyses, findings, mappings, units, utils
 
 api_router = APIRouter()
 api_router.include_router(analyses.router)
+api_router.include_router(units.router)
 api_router.include_router(findings.router)
 api_router.include_router(mappings.router)
 api_router.include_router(utils.router)

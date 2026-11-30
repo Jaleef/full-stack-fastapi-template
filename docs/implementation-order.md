@@ -5,10 +5,10 @@
 
 ## 当前进度
 
-- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4、J1，共 73 / 91 步
+- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4、J1–J2，共 74 / 91 步
 - **部分完成**：无
-- **当前进行到**：**J2（需求单元 CRUD API）**
-- **下一步**：J2–J18 完成后，回到 I5（演示走查）
+- **当前进行到**：**J3（设计要素 CRUD API）**
+- **下一步**：J3–J18 完成后，回到 I5（演示走查）
 
 > 说明：H1（生成前端客户端、路由骨架、侧边栏）在 Step 0 中提前完成，不阻塞后端进度。
 
@@ -35,8 +35,8 @@
 | G API 与导出 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
 | H 前端 | 9 | 9 ✅ / 0 🟡 / 0 ⬜ |
 | I 联调与交付 | 5 | 4 ✅ / 0 🟡 / 1 ⬜ |
-| J 前端工作流增强 | 18 | 1 ✅ / 0 🟡 / 17 ⬜ |
-| **合计** | **91** | **73 ✅ / 0 🟡 / 18 ⬜** |
+| J 前端工作流增强 | 18 | 2 ✅ / 0 🟡 / 16 ⬜ |
+| **合计** | **91** | **74 ✅ / 0 🟡 / 17 ⬜** |
 
 ---
 
@@ -50,7 +50,7 @@
 | A4 | 移除模板功能 | 删除 Items、登录/用户/邮件、旧迁移、模板脚本与资产 | `import app.main` 与 `npm run build` 通过 | ✅ |
 | A5 | 数据模型 | `models.py` 10 张表 + `domain.py` 枚举与值对象；补中文注释 | `SQLModel.metadata` 含 10 表，`vector(1024)` 正确 | ✅ |
 | A6 | 初始迁移 | 删除模板旧迁移，生成 initial；建表 + `vector` 列 + HNSW 索引；**不建扩展** | `alembic upgrade head` 成功 | ✅（0001_initial，已在外部库验证 upgrade/downgrade） |
-| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 179 tests passed） |
+| A7 | 测试脚手架 | `TEST_DATABASE_URL`、迁移 fixture、清表 fixture | 空测试能在独立库上跑通 | ✅（独立测试库 `consistency_analyzer_test`；自动迁移 + 清表；全量 191 tests passed） |
 
 ## B. 文档结构与切块（8 步）
 
@@ -166,7 +166,7 @@
 | # | 小步 | 要做什么 | 完成判据 | 状态 |
 |---|---|---|---|---|
 | J1 | API 请求模型 | `app/api/schemas.py`：`UnitCreate/UnitUpdate/ElementCreate/ElementUpdate`；校验 kind、必填字段 | 非法 kind/空名称 422 | ✅（6 tests；schemas + 校验） |
-| J2 | 需求单元 CRUD API | `routes/units.py`：POST/PATCH/DELETE 嵌套在 analysis 下；创建兜底原子；删除清理 source/孤立原子 | 创建/修改/删除落库；404/422 正确 | ⬜ |
+| J2 | 需求单元 CRUD API | `routes/units.py`：POST/PATCH/DELETE 嵌套在 analysis 下；创建兜底原子；删除清理 source/孤立原子 | 创建/修改/删除落库；404/422 正确 | ✅（6 tests；兜底原子/同步/级联清理） |
 | J3 | 设计要素 CRUD API | `routes/elements.py`：POST/PATCH/DELETE；自动 `element_key`；删除级联 mapping | 三类 kind 可增删改；归属校验通过 | ⬜ |
 | J4 | 结构解析接口 | `POST /analyses/{id}/parse`；`pipeline.parse_structure` 重建 units/elements/decisions | 返回 stats.units/elements；不生成 findings | ⬜ |
 | J5 | 兜底原子与编辑同步 | 每单元 1 条 `merge_method=unit_fallback` 原子；编辑单元时同步 fallback 原子与 source span | 需求详情能看到原子；编辑后原子文本同步 | ⬜ |
