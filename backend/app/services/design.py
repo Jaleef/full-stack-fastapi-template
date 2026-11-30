@@ -561,97 +561,45 @@ def extract_table_element(
     section_no: str | None = None,
     section_title: str | None = None,
 ) -> DesignElement:
-    """把所有设计表按一个设计要素抽取，忽略模块/子功能编号。"""
-    rows = block.table or []
-    header = " ".join(_norm(cell) for cell in (rows[0] if rows else []))
-    header_lower = header.lower()
-    is_data_table = (
-        "字段名称" in header
-        or "字段类型" in header
-        or "fieldname" in header_lower
-        or "fieldtype" in header_lower
-        or ("key" in header_lower and "index" in header_lower)
-    )
-    if is_data_table:
-        return extract_data_table(
-            analysis_id,
-            block,
-            name=block.caption or section_title,
-            section_no=section_no,
-            section_title=section_title,
-        )
-
-    is_constraint = any(
-        key in header for key in ("约束", "开发环境", "限制", "技术选型")
-    ) or any(
-        key in header_lower
-        for key in ("constraint", "environment", "limitation")
-    )
-    kind = DesignKind.CONSTRAINT if is_constraint else DesignKind.MODULE
-
-    ignored_labels = {
-        "模块编号",
-        "子模块编号",
-        "子功能编号",
-        "模块id",
-        "子模块id",
-        "功能id",
-        "moduleid",
-        "submoduleid",
-        "functionid",
+    """表格只取模块名称、功能描述、接口、输入、输出。"""
+    aliases = {
+        "name": ("模块名称", "功能名称", "模块名", "名称", "Name"),
+        "description": ("功能描述", "模块描述", "描述", "功能说明", "Description"),
+        "interface": ("接口", "接口定义", "接口名称", "Interface", "API"),
+        "input": ("输入", "输入项", "输入参数", "Input", "Inputs"),
+        "output": ("输出", "输出项", "输出参数", "Output", "Outputs"),
     }
     fields: dict[str, str] = {}
-    table_rows: list[dict[str, str]] = []
     raw_lines: list[str] = []
 
-    for row in rows:
+    for row in block.table or []:
         if not row:
             continue
         label = _norm(row[0])
         value = "\n".join(part for part in row[1:] if part).strip()
-        if not label and not value:
+        if not label or not value:
             continue
-        if label.lower() in ignored_labels:
+        matched = _match_alias(label, aliases)
+        if matched is None:
             continue
-        matched = _match_alias(label, MODULE_FIELD_ALIASES)
-        if matched is not None and matched not in {"code", "subcode"}:
-            if value:
-                fields[matched] = (
-                    f"{fields[matched]}\n{value}"
-                    if matched in fields
-                    else value
-                )
-        elif label or value:
-            table_rows.append({"name": label or "内容", "value": value})
-        raw_lines.append(f"{label}: {value}".strip(": "))
+        fields[matched] = (
+            f"{fields[matched]}\n{value}" if matched in fields else value
+        )
+        raw_lines.append(f"{label}: {value}")
 
-    name = (
-        fields.get("name")
-        or block.caption
-        or section_title
-        or "未命名设计表"
-    )
-    description = fields.get("description") or "\n".join(
-        f"{item['name']}: {item['value']}" for item in table_rows
-    )
-    attributes = {"table_rows": table_rows} if table_rows else {}
-
+    name = fields.get("name") or block.caption or section_title or "未命名设计表"
     return DesignElement(
         analysis_id=analysis_id,
         element_key=f"table:{block.index}",
-        kind=kind.value,
+        kind=DesignKind.MODULE.value,
         name=name,
         section_no=section_no,
         section_title=section_title,
         caption=block.caption,
-        description=description or None,
+        description=fields.get("description"),
         interface=fields.get("interface"),
         input=fields.get("input"),
         output=fields.get("output"),
-        performance=fields.get("performance"),
-        constraints=fields.get("constraints"),
-        test_points=fields.get("test_points"),
-        attributes=attributes,
         raw_text="\n".join(raw_lines),
         order_index=block.index,
     )

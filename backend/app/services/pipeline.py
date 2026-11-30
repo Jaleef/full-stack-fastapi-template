@@ -255,6 +255,15 @@ def _check_cancelled(
         raise AnalysisCancelled
 
 
+def _with_section_domain(
+    element: DesignElement,
+    section,
+) -> DesignElement:
+    path = " ".join(section.path) if section.path else section.title
+    element.domain = infer_domain(path) or infer_domain(section.title)
+    return element
+
+
 def _iter_elements(
     pairs,
     analysis_id: uuid.UUID,
@@ -296,11 +305,14 @@ def _iter_elements(
         for block, section in chunk:
             if block.kind == BlockKind.TABLE:
                 batch.append(
-                    extract_table_element(
-                        analysis_id,
-                        block,
-                        section_no=section.number or None,
-                        section_title=section.title or None,
+                    _with_section_domain(
+                        extract_table_element(
+                            analysis_id,
+                            block,
+                            section_no=section.number or None,
+                            section_title=section.title or None,
+                        ),
+                        section,
                     )
                 )
                 continue
@@ -315,11 +327,14 @@ def _iter_elements(
             kind = rule_kind(block, section.title)
             if client is None and kind == DesignKind.PAGE:
                 batch.append(
-                    extract_page(
-                        analysis_id,
-                        block,
-                        section_no=section.number or None,
-                        section_title=section.title or None,
+                    _with_section_domain(
+                        extract_page(
+                            analysis_id,
+                            block,
+                            section_no=section.number or None,
+                            section_title=section.title or None,
+                        ),
+                        section,
                     )
                 )
                 continue
@@ -332,12 +347,15 @@ def _iter_elements(
             except (TypeError, ValueError):
                 element_kind = kind or DesignKind.MODULE
             batch.append(
-                extract_text_element(
-                    analysis_id,
-                    block,
-                    element_kind,
-                    section_no=section.number or None,
-                    section_title=section.title or None,
+                _with_section_domain(
+                    extract_text_element(
+                        analysis_id,
+                        block,
+                        element_kind,
+                        section_no=section.number or None,
+                        section_title=section.title or None,
+                    ),
+                    section,
                 )
             )
 
