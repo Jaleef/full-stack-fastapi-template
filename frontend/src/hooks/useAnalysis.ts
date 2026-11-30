@@ -324,7 +324,10 @@ export function useAtoms(analysisId: string) {
 }
 
 /** 获取设计要素。 */
-export function useElements(analysisId: string) {
+export function useElements(
+  analysisId: string,
+  refetchInterval: number | false = false,
+) {
   return useQuery({
     queryKey: ["elements", analysisId],
     queryFn: async () => {
@@ -335,6 +338,7 @@ export function useElements(analysisId: string) {
       return (response.data ?? []) as DesignElement[]
     },
     enabled: Boolean(analysisId),
+    refetchInterval,
   })
 }
 

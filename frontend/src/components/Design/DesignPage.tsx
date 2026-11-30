@@ -27,8 +27,11 @@ const KIND_LABELS: Record<string, string> = {
 }
 
 export function DesignPage({ analysisId }: DesignPageProps) {
-  const { data: elements = [], isLoading, isError } = useElements(analysisId)
   const { data: analysis } = useAnalysis(analysisId)
+  const { data: elements = [], isLoading, isError } = useElements(
+    analysisId,
+    analysis?.status === "running" ? 1500 : false,
+  )
   const parseMutation = useParseAnalysis()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
@@ -101,6 +104,14 @@ export function DesignPage({ analysisId }: DesignPageProps) {
   const structureParsed = Boolean(analysis?.stats?.structure_parsed)
 
   const parse = () => {
+    if (
+      structureParsed &&
+      !window.confirm(
+        "重新解析会清空当前需求单元、原子和设计要素，并重建解析结果。确定继续吗？",
+      )
+    ) {
+      return
+    }
     parseMutation.mutate(analysisId, {
       onSuccess: () => showSuccessToast("结构解析完成"),
       onError: (error) =>
@@ -157,21 +168,23 @@ export function DesignPage({ analysisId }: DesignPageProps) {
             </p>
           </div>
           <div className="flex gap-2">
-            {!structureParsed && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={parse}
-                disabled={parseMutation.isPending}
-              >
-                <RefreshCw
-                  className={`size-4 ${
-                    parseMutation.isPending ? "animate-spin" : ""
-                  }`}
-                />
-                解析文档
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={parse}
+              disabled={parseMutation.isPending}
+            >
+              <RefreshCw
+                className={`size-4 ${
+                  parseMutation.isPending ? "animate-spin" : ""
+                }`}
+              />
+              {parseMutation.isPending
+                ? "解析中..."
+                : structureParsed
+                  ? "重新解析"
+                  : "解析文档"}
+            </Button>
             <Button type="button" onClick={openCreate}>
               <Plus className="size-4" />
               新建要素

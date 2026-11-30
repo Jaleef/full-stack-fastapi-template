@@ -6,7 +6,7 @@ import uuid
 
 from app.domain import Block, BlockKind, Section
 from app.services.design import DesignDecision
-from app.services.pipeline import _read_elements
+from app.services.pipeline import _iter_elements, _read_elements
 
 
 def _section() -> Section:
@@ -88,3 +88,34 @@ def test_text_is_sent_to_llm_and_kept_when_element(monkeypatch) -> None:
     assert len(elements) == 1
     assert elements[0].kind == "module"
     assert elements[0].description == paragraph.text
+
+
+def test_design_elements_are_yielded_in_batches() -> None:
+    """设计要素应按批次产出，便于逐批写库和前端刷新。"""
+    pairs = []
+    for index in range(3):
+        pairs.append(
+            (
+                Block(
+                    kind=BlockKind.TABLE,
+                    text="",
+                    index=index,
+                    table=[
+                        ["功能名称", f"模块 {index}"],
+                        ["功能描述", f"描述 {index}"],
+                    ],
+                ),
+                _section(),
+            )
+        )
+
+    batches = list(
+        _iter_elements(
+            pairs,
+            uuid.uuid4(),
+            client=None,
+            batch_size=2,
+        )
+    )
+
+    assert [len(batch) for batch in batches] == [2, 1]

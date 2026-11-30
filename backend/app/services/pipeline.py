@@ -231,91 +231,109 @@ def _read_headings(pairs) -> list[Heading]:
     return headings
 
 
+DESIGN_BATCH_SIZE = 20
+
+
+def _iter_elements(
+    pairs,
+    analysis_id: uuid.UUID,
+    client=None,
+    batch_size: int = DESIGN_BATCH_SIZE,
+):
+    """按批产出设计要素，表格直接成要素，正文按批交给 LLM。"""
+    for start in range(0, len(pairs), batch_size):
+        chunk = pairs[start : start + batch_size]
+        text_blocks = []
+        text_titles = []
+        for block, section in chunk:
+            if (
+                block.kind == BlockKind.PARAGRAPH
+                and block.text
+                and block.text.strip() != section.title.strip()
+            ):
+                text_blocks.append(block)
+                text_titles.append(section.title or "")
+
+        text_decisions = {}
+        if client is not None and text_blocks:
+            try:
+                decisions = judge_blocks(
+                    client,
+                    text_blocks,
+                    text_titles,
+                    batch_size=12,
+                    force=True,
+                )
+                text_decisions = {
+                    decision.index: decision for decision in decisions
+                }
+            except LLMError:
+                text_decisions = {}
+
+        batch: list[DesignElement] = []
+        text_index = 0
+        for block, section in chunk:
+            if block.kind == BlockKind.TABLE:
+                batch.append(
+                    extract_table_element(
+                        analysis_id,
+                        block,
+                        section_no=section.number or None,
+                        section_title=section.title or None,
+                    )
+                )
+                continue
+
+            if block.kind != BlockKind.PARAGRAPH or not block.text:
+                continue
+            if block.text.strip() == section.title.strip():
+                continue
+
+            current_index = text_index
+            text_index += 1
+            kind = rule_kind(block, section.title)
+            if client is None and kind == DesignKind.PAGE:
+                batch.append(
+                    extract_page(
+                        analysis_id,
+                        block,
+                        section_no=section.number or None,
+                        section_title=section.title or None,
+                    )
+                )
+                continue
+
+            decision = text_decisions.get(current_index)
+            if decision is None or decision.verdict != "element":
+                continue
+            try:
+                element_kind = DesignKind(decision.kind)
+            except (TypeError, ValueError):
+                element_kind = kind or DesignKind.MODULE
+            batch.append(
+                extract_text_element(
+                    analysis_id,
+                    block,
+                    element_kind,
+                    section_no=section.number or None,
+                    section_title=section.title or None,
+                )
+            )
+
+        yield batch
+
+
 def _read_elements(
     pairs,
     analysis_id: uuid.UUID,
     client=None,
 ) -> list[DesignElement]:
-    """表格全部落为设计要素；正文交由 LLM 判断，图片/图题/公式忽略。"""
-    elements: list[DesignElement] = []
-    text_blocks = []
-    text_titles = []
-    for block, section in pairs:
-        if (
-            block.kind == BlockKind.PARAGRAPH
-            and block.text
-            and block.text.strip() != section.title.strip()
-        ):
-            text_blocks.append(block)
-            text_titles.append(section.title or "")
-
-    text_decisions = {}
-    if client is not None and text_blocks:
-        try:
-            decisions = judge_blocks(
-                client,
-                text_blocks,
-                text_titles,
-                batch_size=12,
-                force=True,
-            )
-            text_decisions = {
-                decision.index: decision for decision in decisions
-            }
-        except LLMError:
-            text_decisions = {}
-
-    text_index = 0
-    for block, section in pairs:
-        if block.kind == BlockKind.TABLE:
-            elements.append(
-                extract_table_element(
-                    analysis_id,
-                    block,
-                    section_no=section.number or None,
-                    section_title=section.title or None,
-                )
-            )
-            continue
-
-        if block.kind != BlockKind.PARAGRAPH or not block.text:
-            continue
-
-        if block.text.strip() == section.title.strip():
-            continue
-
-        current_index = text_index
-        text_index += 1
-        kind = rule_kind(block, section.title)
-        if client is None and kind == DesignKind.PAGE:
-            elements.append(
-                extract_page(
-                    analysis_id,
-                    block,
-                    section_no=section.number or None,
-                    section_title=section.title or None,
-                )
-            )
-            continue
-
-        decision = text_decisions.get(current_index)
-        if decision is None or decision.verdict != "element":
-            continue
-        try:
-            element_kind = DesignKind(decision.kind)
-        except (TypeError, ValueError):
-            element_kind = kind or DesignKind.MODULE
-        elements.append(
-            extract_text_element(
-                analysis_id,
-                block,
-                element_kind,
-                section_no=section.number or None,
-                section_title=section.title or None,
-            )
-        )
-
-    return elements
+    """读取全部设计要素，供测试和一次性调用。"""
+    return [
+        element
+        for batch in _iter_elements(pairs, analysis_id, client)
+        for element in batch
+    ]
 
 
 def _to_finding(analysis_id: uuid.UUID, draft: FindingDraft) -> Finding:
@@ -889,11 +907,31 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
                 _update(session, analysis, progress, "atoms")
 
         _update(session, analysis, 80, "design")
-        elements = _read_elements(design_blocks, analysis_id, client)
-        session.add_all(elements)
-        session.commit()
+        design_batches = max(
+            1,
+            (len(design_blocks) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
+        )
+        element_count = 0
+        for batch_index, batch in enumerate(
+            _iter_elements(design_blocks, analysis_id, client),
+            start=1,
+        ):
+            if batch:
+                session.add_all(batch)
+                session.commit()
+                element_count += len(batch)
+                analysis.stats = {
+                    **(analysis.stats or {}),
+                    "elements": element_count,
+                }
+            progress = 80 + int(
+                15 * min(batch_index, design_batches) / design_batches
+            )
+            _update(session, analysis, progress, "design")
 
-        _update(session, analysis, 90, "audit")
+        elements = element_count
+
+        _update(session, analysis, 95, "audit")
         decisions = _build_decisions(
             analysis_id,
             requirement_blocks,
@@ -906,7 +944,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
             **(analysis.stats or {}),
             "structure_parsed": True,
             "units": len(units),
-            "elements": len(elements),
+            "elements": elements,
             "atoms": atom_count,
             "findings": 0,
             "dirty": False,
