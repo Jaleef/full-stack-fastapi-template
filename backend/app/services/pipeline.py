@@ -84,7 +84,7 @@ def _page_range_for(
 
 
 def _read_units(
-    blocks,
+    pairs,
     analysis_id: uuid.UUID,
 ) -> list[RequirementUnit]:
     """从需求表或英文条款段落抽取单元。"""
@@ -97,24 +97,15 @@ def _read_units(
             or normalized in {"requirementdescription", "description"}
         )
 
-    def is_id_label(value: str) -> bool:
-        normalized = re.sub(r"\s+", "", value or "").lower()
-        return normalized in {
-            "需求id",
-            "requirementid",
-            "reqid",
-        }
+    def unit_number(index: int) -> str:
+        return f"REQ-{index:03d}"
 
-    def is_parent_label(value: str) -> bool:
-        normalized = re.sub(r"\s+", "", value or "").lower()
-        return normalized in {
-            "父需求id",
-            "parentid",
-            "parentrequirementid",
-        }
+    def unit_domain(section, description: str) -> str | None:
+        path = " ".join(section.path) if section.path else section.title
+        return infer_domain(path) or infer_domain(description)
 
     units: list[RequirementUnit] = []
-    for block, section in assign_sections(blocks):
+    for block, section in pairs:
         if block.kind != BlockKind.TABLE or not block.table:
             continue
 
@@ -128,49 +119,22 @@ def _read_units(
             None,
         )
         if description_index is not None:
-            id_index = next(
-                (
-                    index
-                    for index, cell in enumerate(header)
-                    if is_id_label(cell)
-                ),
-                None,
-            )
-            parent_index = next(
-                (
-                    index
-                    for index, cell in enumerate(header)
-                    if is_parent_label(cell)
-                ),
-                None,
-            )
             for row in block.table[1:]:
                 if len(row) <= description_index:
                     continue
                 description = row[description_index].strip()
                 if not description:
                     continue
-                external_id = (
-                    row[id_index].strip()
-                    if id_index is not None and len(row) > id_index
-                    else ""
-                )
-                parent_id = (
-                    row[parent_index].strip()
-                    if parent_index is not None and len(row) > parent_index
-                    else ""
-                )
                 units.append(
                     RequirementUnit(
                         analysis_id=analysis_id,
-                        unit_key=f"req:{section.number}:{block.index}:{len(units)}",
-                        external_id=external_id or None,
-                        parent_external_id=parent_id or None,
+                        unit_key=unit_number(len(units) + 1),
                         title=section.title or None,
                         description=description,
                         raw_text=description,
                         section_no=section.number or None,
                         section_title=section.title or None,
+                        domain=unit_domain(section, description),
                         order_index=block.index + len(units),
                     )
                 )
@@ -190,28 +154,16 @@ def _read_units(
         if not description:
             continue
 
-        external_id = ""
-        parent_id = ""
-        for row in block.table:
-            if len(row) >= 2 and is_id_label(row[0]):
-                external_id = row[1].strip()
-            if len(row) >= 2 and is_parent_label(row[0]):
-                parent_id = row[1].strip()
-            if len(row) >= 4 and is_id_label(row[0]):
-                parent_id = row[3].strip()
-                break
-
         units.append(
             RequirementUnit(
                 analysis_id=analysis_id,
-                unit_key=f"req:{section.number}:{block.index}",
-                external_id=external_id or None,
-                parent_external_id=parent_id or None,
+                unit_key=unit_number(len(units) + 1),
                 title=section.title or None,
                 description=description,
                 raw_text=description,
                 section_no=section.number or None,
                 section_title=section.title or None,
+                domain=unit_domain(section, description),
                 order_index=block.index,
             )
         )
@@ -219,7 +171,7 @@ def _read_units(
     if units:
         return units
 
-    for block, section in assign_sections(blocks):
+    for block, section in pairs:
         if block.kind != BlockKind.PARAGRAPH:
             continue
         text = block.text.strip()
@@ -229,20 +181,16 @@ def _read_units(
             re.IGNORECASE,
         ):
             continue
-        external = re.match(
-            r"\b([A-Z]{2,}(?:-[A-Z0-9]+)*-\d+)\b",
-            text,
-        )
         units.append(
             RequirementUnit(
                 analysis_id=analysis_id,
-                unit_key=f"clause:{section.number}:{block.index}",
-                external_id=external.group(1) if external else None,
+                unit_key=unit_number(len(units) + 1),
                 title=section.title or None,
                 description=text,
                 raw_text=text,
                 section_no=section.number or None,
                 section_title=section.title or None,
+                domain=unit_domain(section, text),
                 category="clause",
                 order_index=block.index,
             )
@@ -274,7 +222,7 @@ def _read_headings(pairs) -> list[Heading]:
 
 
 def _read_elements(
-    blocks,
+    pairs,
     analysis_id: uuid.UUID,
 ) -> list[DesignElement]:
     """规则抽取设计要素。"""
@@ -282,7 +230,7 @@ def _read_elements(
     elements: list[DesignElement] = []
     last_paragraph: dict[str, str] = {}
 
-    for block, section in assign_sections(blocks):
+    for block, section in pairs:
         if block.kind == BlockKind.PARAGRAPH and block.text:
             if block.text.strip() != section.title.strip():
                 last_paragraph[section.number] = block.text
@@ -731,7 +679,7 @@ def _load_blocks(
     session: Session,
     analysis: Analysis,
 ) -> tuple[list, list]:
-    """加载两份文档并按配置页范围切块。"""
+    """加载两份文档，保留完整章节上下文后按页范围过滤。"""
     documents = list(
         session.exec(
             select(AnalysisDocument).where(
@@ -757,19 +705,24 @@ def _load_blocks(
         settings.DESIGN_PAGE_START,
         settings.DESIGN_PAGE_END or None,
     )
-    requirement_blocks = list(
-        iter_blocks(
-            by_role["requirements"].stored_path,
-            page_start=requirement_start,
-            page_end=requirement_end,
-        )
+    def load_pairs(path, start: int, end: int | None):
+        pairs = list(assign_sections(list(iter_blocks(path))))
+        return [
+            pair
+            for pair in pairs
+            if pair[0].page >= start
+            and (end is None or pair[0].page <= end)
+        ]
+
+    requirement_blocks = load_pairs(
+        by_role["requirements"].stored_path,
+        requirement_start,
+        requirement_end,
     )
-    design_blocks = list(
-        iter_blocks(
-            by_role["design"].stored_path,
-            page_start=design_start,
-            page_end=design_end,
-        )
+    design_blocks = load_pairs(
+        by_role["design"].stored_path,
+        design_start,
+        design_end,
     )
     return requirement_blocks, design_blocks
 
@@ -809,8 +762,8 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
         _update(session, analysis, 90, "audit")
         decisions = _build_decisions(
             analysis_id,
-            list(assign_sections(requirement_blocks)),
-            list(assign_sections(design_blocks)),
+            requirement_blocks,
+            design_blocks,
         )
         session.add_all(decisions)
         session.commit()
@@ -928,16 +881,14 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         _update(session, analysis, 65, "audit")
         decisions = _build_decisions(
             analysis_id,
-            list(assign_sections(requirement_blocks)),
-            list(assign_sections(design_blocks)),
+            requirement_blocks,
+            design_blocks,
         )
         session.add_all(decisions)
         session.commit()
 
         _update(session, analysis, 75, "rules")
-        headings = _read_headings(
-            list(assign_sections(requirement_blocks))
-        )
+        headings = _read_headings(requirement_blocks)
         register_builtin_rules()
         findings = run_rules(
             RuleContext(

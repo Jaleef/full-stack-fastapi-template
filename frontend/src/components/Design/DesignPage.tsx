@@ -118,7 +118,7 @@ export function DesignPage({ analysisId }: DesignPageProps) {
       key={element.id ?? element.element_key}
       className="border-t hover:bg-muted/30"
     >
-      <td className="px-3 py-2 align-top text-xs text-muted-foreground">
+      <td className="w-28 whitespace-nowrap px-3 py-2 align-top text-xs text-muted-foreground">
         {element.code || "-"}
       </td>
       <td className={`px-3 py-2 align-top ${indent ? "pl-7" : ""}`}>
@@ -229,7 +229,9 @@ export function DesignPage({ analysisId }: DesignPageProps) {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2 font-medium">编号</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-2 font-medium">
+                      编号
+                    </th>
                     <th className="px-3 py-2 font-medium">名称</th>
                     <th className="px-3 py-2 font-medium">类型</th>
                     <th className="px-3 py-2 font-medium">域</th>

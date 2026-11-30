@@ -143,7 +143,7 @@ def render_markdown(session: Session, analysis_id: uuid.UUID) -> str:
     )
     for unit in units:
         lines.append(
-            f"| {_escape(unit.external_id)} | "
+            f"| {_escape(unit.unit_key)} | "
             f"{_escape(unit.title or unit.description)} | "
             f"{_escape((unit.description or '')[:160])} | "
             f"{_escape(unit.category)} | {_escape(unit.domain)} | "

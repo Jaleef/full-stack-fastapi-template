@@ -550,7 +550,7 @@ def _require_analysis(session: SessionDep, analysis_id: uuid.UUID) -> None:
 
 def _page(skip: int, limit: int) -> tuple[int, int]:
     """限制分页参数。"""
-    return max(0, skip), min(max(1, limit), 200)
+    return max(0, skip), min(max(1, limit), 1000)
 
 
 @router.get("/{analysis_id}/units", response_model=list[RequirementUnit])

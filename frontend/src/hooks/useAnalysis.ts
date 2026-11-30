@@ -300,6 +300,7 @@ export function useUnits(analysisId: string) {
     queryFn: async () => {
       const response = await AnalysesService.listUnits({
         path: { analysis_id: analysisId },
+        query: { limit: 1000 },
       })
       return (response.data ?? []) as RequirementUnit[]
     },
@@ -314,6 +315,7 @@ export function useAtoms(analysisId: string) {
     queryFn: async () => {
       const response = await AnalysesService.listAtoms({
         path: { analysis_id: analysisId },
+        query: { limit: 1000 },
       })
       return (response.data ?? []) as AtomicRequirement[]
     },
@@ -328,7 +330,7 @@ export function useElements(analysisId: string) {
     queryFn: async () => {
       const response = await AnalysesService.listElements({
         path: { analysis_id: analysisId },
-        query: { limit: 200 },
+        query: { limit: 1000 },
       })
       return (response.data ?? []) as DesignElement[]
     },
@@ -391,7 +393,7 @@ export function useMappings(_analysisId: string) {
     queryFn: async () => {
       const data = await AnalysesService.listMappings({
         path: { analysis_id: _analysisId },
-        query: { limit: 200 },
+        query: { limit: 1000 },
       })
       return data.data ?? []
     },

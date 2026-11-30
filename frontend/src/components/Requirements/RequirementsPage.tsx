@@ -5,6 +5,7 @@ import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
 import { UnitDeleteDialog } from "@/components/Requirements/UnitDeleteDialog"
 import { UnitDetailPanel } from "@/components/Requirements/UnitDetailPanel"
 import { UnitFormDialog } from "@/components/Requirements/UnitFormDialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -16,6 +17,7 @@ import {
   useUnits,
 } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
+import { requirementUnitNumber } from "@/lib/units"
 
 interface RequirementsPageProps {
   analysisId: string
@@ -93,15 +95,28 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
       if (category !== "all" && unit.category !== category) return false
       if (domain !== "all" && unit.domain !== domain) return false
       if (!text) return true
-      return [unit.title, unit.external_id, unit.description, unit.unit_key]
+      return [unit.title, unit.unit_key, unit.description]
         .filter(Boolean)
         .some((value) => value?.toLowerCase().includes(text))
     })
   }, [units, query, category, domain])
 
   const structureParsed = Boolean(analysis?.stats?.structure_parsed)
+  const needsSectionRefresh =
+    structureParsed &&
+    (units as RequirementUnit[]).some(
+      (unit) => !unit.section_no || !unit.domain,
+    )
 
   const parse = () => {
+    if (
+      structureParsed &&
+      !window.confirm(
+        "重新解析会清空当前需求单元、原子和设计要素，并重建解析结果。确定继续吗？",
+      )
+    ) {
+      return
+    }
     parseMutation.mutate(analysisId, {
       onSuccess: () => showSuccessToast("结构解析完成"),
       onError: (error) =>
@@ -125,21 +140,23 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
             </p>
           </div>
           <div className="flex gap-2">
-            {!structureParsed && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={parse}
-                disabled={parseMutation.isPending}
-              >
-                <RefreshCw
-                  className={`size-4 ${
-                    parseMutation.isPending ? "animate-spin" : ""
-                  }`}
-                />
-                解析文档
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={parse}
+              disabled={parseMutation.isPending}
+            >
+              <RefreshCw
+                className={`size-4 ${
+                  parseMutation.isPending ? "animate-spin" : ""
+                }`}
+              />
+              {parseMutation.isPending
+                ? "解析中..."
+                : structureParsed
+                  ? "重新解析"
+                  : "解析文档"}
+            </Button>
             <Button type="button" onClick={openCreate}>
               <Plus className="size-4" />
               新建单元
@@ -147,6 +164,13 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
           </div>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+          {needsSectionRefresh && (
+            <Alert>
+              <AlertDescription>
+                当前是旧解析结果，部分单元缺少章节/域。点击右上角“重新解析”刷新编号、章节与域。
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-56 flex-1">
               <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -197,7 +221,9 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2 font-medium">编号</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-2 font-medium">
+                      编号
+                    </th>
                     <th className="px-3 py-2 font-medium">标题</th>
                     <th className="px-3 py-2 font-medium">分类</th>
                     <th className="px-3 py-2 font-medium">域</th>
@@ -211,8 +237,8 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
                       key={unit.id ?? unit.unit_key}
                       className="border-t hover:bg-muted/30"
                     >
-                      <td className="px-3 py-2 align-top text-xs text-muted-foreground">
-                        {unit.external_id || "-"}
+                      <td className="w-28 whitespace-nowrap px-3 py-2 align-top text-xs text-muted-foreground">
+                        {requirementUnitNumber(unit)}
                       </td>
                       <td className="px-3 py-2 align-top">
                         <button
@@ -235,7 +261,12 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
                         {unit.domain || "-"}
                       </td>
                       <td className="px-3 py-2 align-top text-xs text-muted-foreground">
-                        {unit.section_no || "-"}
+                        <div>{unit.section_no || "-"}</div>
+                        {unit.section_title && (
+                          <div className="mt-0.5 line-clamp-1 text-[11px]">
+                            {unit.section_title}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2 align-top text-xs">
                         {atomsByUnit.get(unit.id ?? "")?.length ?? 0}

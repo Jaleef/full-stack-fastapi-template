@@ -27,8 +27,6 @@ interface UnitFormDialogProps {
 }
 
 interface FormState {
-  external_id: string
-  parent_external_id: string
   title: string
   description: string
   category: string
@@ -39,8 +37,6 @@ interface FormState {
 }
 
 const EMPTY_FORM: FormState = {
-  external_id: "",
-  parent_external_id: "",
   title: "",
   description: "",
   category: "functional",
@@ -64,8 +60,6 @@ const CATEGORIES = [
 function toForm(unit?: RequirementUnit | null): FormState {
   if (!unit) return EMPTY_FORM
   return {
-    external_id: unit.external_id ?? "",
-    parent_external_id: unit.parent_external_id ?? "",
     title: unit.title ?? "",
     description: unit.description ?? "",
     category: unit.category ?? "other",
@@ -105,8 +99,6 @@ export function UnitFormDialog({
     }
 
     const base = {
-      external_id: form.external_id.trim() || null,
-      parent_external_id: form.parent_external_id.trim() || null,
       title: form.title.trim() || null,
       description,
       category: form.category || null,
@@ -153,28 +145,6 @@ export function UnitFormDialog({
         </DialogHeader>
 
         <div className="grid gap-3 py-2 sm:grid-cols-2">
-          <label htmlFor="unit-external-id" className="space-y-1 text-sm">
-            <span className="font-medium">需求编号</span>
-            <Input
-              id="unit-external-id"
-              value={form.external_id}
-              onChange={(event) => update("external_id", event.target.value)}
-              placeholder="REQ-001"
-              disabled={busy}
-            />
-          </label>
-          <label htmlFor="unit-parent-id" className="space-y-1 text-sm">
-            <span className="font-medium">父需求编号</span>
-            <Input
-              id="unit-parent-id"
-              value={form.parent_external_id}
-              onChange={(event) =>
-                update("parent_external_id", event.target.value)
-              }
-              placeholder="可选"
-              disabled={busy}
-            />
-          </label>
           <label
             htmlFor="unit-title"
             className="space-y-1 text-sm sm:col-span-2"

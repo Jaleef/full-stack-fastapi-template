@@ -68,6 +68,6 @@ def test_run_preserves_manual_unit_and_element_edits(
     assert edited_after["raw_text"] == edited_description
 
     elements_after = client.get(
-        f"/api/v1/analyses/{analysis_id}/elements?limit=200"
+        f"/api/v1/analyses/{analysis_id}/elements?limit=1000"
     ).json()
     assert any(item["id"] == element_id for item in elements_after)

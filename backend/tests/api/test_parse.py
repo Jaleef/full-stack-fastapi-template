@@ -46,6 +46,14 @@ def test_parse_creates_units_and_elements_without_findings(
     assert findings == []
     assert decisions
 
+    first = units[0]
+    assert first["unit_key"].startswith("REQ-")
+    assert first["external_id"] is None
+    assert first["parent_external_id"] is None
+    assert first["section_no"]
+    assert first["section_title"]
+    assert any(unit["domain"] for unit in units)
+
 
 def test_parse_unknown_analysis_returns_404(client: TestClient) -> None:
     """不存在的分析不能解析。"""
