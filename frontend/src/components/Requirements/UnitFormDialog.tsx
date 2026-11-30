@@ -188,15 +188,6 @@ export function UnitFormDialog({
               placeholder="系统应支持……"
             />
           </label>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={form.is_container}
-              onChange={(event) => update("is_container", event.target.checked)}
-              disabled={busy}
-            />
-            作为容器单元（父级综述，不单独计分）
-          </label>
         </div>
 
         <DialogFooter>

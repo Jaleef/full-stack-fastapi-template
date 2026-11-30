@@ -66,7 +66,6 @@ export function UnitSheet({
             <Field label="章节标题" value={unit.section_title} />
             <Field label="分类" value={unit.category} />
             <Field label="域" value={unit.domain} />
-            <Field label="容器" value={unit.is_container ? "是" : "否"} />
           </section>
 
           <section>
