@@ -2,7 +2,7 @@
 
 import { type Client, formDataBodySerializer, type Options as Options2, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { analysesCreateAnalysisData, analysesCreateAnalysisErrors, analysesCreateAnalysisResponses, analysesCreateSampleAnalysisData, analysesCreateSampleAnalysisResponses, analysesDeleteAnalysisData, analysesDeleteAnalysisErrors, analysesDeleteAnalysisResponses, analysesExportAnalysisData, analysesExportAnalysisErrors, analysesExportAnalysisResponses, analysesGetAnalysisData, analysesGetAnalysisErrors, analysesGetAnalysisResponses, analysesListAnalysesData, analysesListAnalysesErrors, analysesListAnalysesResponses, analysesListAtomsData, analysesListAtomsErrors, analysesListAtomsResponses, analysesListDocumentsData, analysesListDocumentsErrors, analysesListDocumentsResponses, analysesListElementsData, analysesListElementsErrors, analysesListElementsResponses, analysesListFindingsData, analysesListFindingsErrors, analysesListFindingsResponses, analysesListMappingsData, analysesListMappingsErrors, analysesListMappingsResponses, analysesListParseDecisionsData, analysesListParseDecisionsErrors, analysesListParseDecisionsResponses, analysesListUnitsData, analysesListUnitsErrors, analysesListUnitsResponses, analysesRerunAnalysisData, analysesRerunAnalysisErrors, analysesRerunAnalysisResponses, analysesStartAnalysisData, analysesStartAnalysisErrors, analysesStartAnalysisResponses, analysesUpdateAnalysisConfigData, analysesUpdateAnalysisConfigErrors, analysesUpdateAnalysisConfigResponses, findingsUpdateFindingData, findingsUpdateFindingErrors, findingsUpdateFindingResponses, mappingsReviewMappingData, mappingsReviewMappingErrors, mappingsReviewMappingResponses, utilsDependenciesData, utilsDependenciesResponses, utilsHealthCheckData, utilsHealthCheckResponses } from './types.gen';
+import type { analysesCreateAnalysisData, analysesCreateAnalysisErrors, analysesCreateAnalysisResponses, analysesCreateSampleAnalysisData, analysesCreateSampleAnalysisResponses, analysesDeleteAnalysisData, analysesDeleteAnalysisErrors, analysesDeleteAnalysisResponses, analysesExportAnalysisData, analysesExportAnalysisErrors, analysesExportAnalysisResponses, analysesGetAnalysisData, analysesGetAnalysisErrors, analysesGetAnalysisResponses, analysesListAnalysesData, analysesListAnalysesErrors, analysesListAnalysesResponses, analysesListAtomsData, analysesListAtomsErrors, analysesListAtomSourcesData, analysesListAtomSourcesErrors, analysesListAtomSourcesResponses, analysesListAtomsResponses, analysesListDocumentsData, analysesListDocumentsErrors, analysesListDocumentsResponses, analysesListElementsData, analysesListElementsErrors, analysesListElementsResponses, analysesListFindingsData, analysesListFindingsErrors, analysesListFindingsResponses, analysesListMappingsData, analysesListMappingsErrors, analysesListMappingsResponses, analysesListParseDecisionsData, analysesListParseDecisionsErrors, analysesListParseDecisionsResponses, analysesListUnitsData, analysesListUnitsErrors, analysesListUnitsResponses, analysesParseAnalysisData, analysesParseAnalysisErrors, analysesParseAnalysisResponses, analysesRerunAnalysisData, analysesRerunAnalysisErrors, analysesRerunAnalysisResponses, analysesStartAnalysisData, analysesStartAnalysisErrors, analysesStartAnalysisResponses, analysesUpdateAnalysisConfigData, analysesUpdateAnalysisConfigErrors, analysesUpdateAnalysisConfigResponses, elementsCreateElementData, elementsCreateElementErrors, elementsCreateElementResponses, elementsDeleteElementData, elementsDeleteElementErrors, elementsDeleteElementResponses, elementsUpdateElementData, elementsUpdateElementErrors, elementsUpdateElementResponses, findingsUpdateFindingData, findingsUpdateFindingErrors, findingsUpdateFindingResponses, mappingsReviewMappingData, mappingsReviewMappingErrors, mappingsReviewMappingResponses, unitsCreateUnitData, unitsCreateUnitErrors, unitsCreateUnitResponses, unitsDeleteUnitData, unitsDeleteUnitErrors, unitsDeleteUnitResponses, unitsUpdateUnitData, unitsUpdateUnitErrors, unitsUpdateUnitResponses, utilsDependenciesData, utilsDependenciesResponses, utilsHealthCheckData, utilsHealthCheckResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,7 +22,7 @@ export class AnalysesService {
     /**
      * List Analyses
      *
-     * List analyses, newest first.
+     * 按创建时间倒序列出分析记录。
      */
     public static listAnalyses<ThrowOnError extends boolean = true>(options?: Options<analysesListAnalysesData, ThrowOnError>) {
         return (options?.client ?? client).get<analysesListAnalysesResponses, analysesListAnalysesErrors, ThrowOnError>({
@@ -35,7 +35,7 @@ export class AnalysesService {
     /**
      * Create Analysis
      *
-     * Upload both documents, split them into blocks and return parse stats.
+     * 上传两份文档，切块并返回解析统计。
      */
     public static createAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesCreateAnalysisData, ThrowOnError>) {
         return (options.client ?? client).post<analysesCreateAnalysisResponses, analysesCreateAnalysisErrors, ThrowOnError>({
@@ -53,7 +53,7 @@ export class AnalysesService {
     /**
      * Create Sample Analysis
      *
-     * Create an analysis from the bundled sample documents.
+     * 使用内置样例文档创建分析。
      */
     public static createSampleAnalysis<ThrowOnError extends boolean = true>(options?: Options<analysesCreateSampleAnalysisData, ThrowOnError>) {
         return (options?.client ?? client).post<analysesCreateSampleAnalysisResponses, unknown, ThrowOnError>({
@@ -66,7 +66,7 @@ export class AnalysesService {
     /**
      * Delete Analysis
      *
-     * Delete an analysis and its stored files.
+     * 删除分析记录及其存储文件。
      */
     public static deleteAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesDeleteAnalysisData, ThrowOnError>) {
         return (options.client ?? client).delete<analysesDeleteAnalysisResponses, analysesDeleteAnalysisErrors, ThrowOnError>({
@@ -79,7 +79,7 @@ export class AnalysesService {
     /**
      * Get Analysis
      *
-     * Return one analysis with progress and statistics.
+     * 返回单次分析的进度与统计。
      */
     public static getAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesGetAnalysisData, ThrowOnError>) {
         return (options.client ?? client).get<analysesGetAnalysisResponses, analysesGetAnalysisErrors, ThrowOnError>({
@@ -92,7 +92,7 @@ export class AnalysesService {
     /**
      * List Documents
      *
-     * Return the uploaded documents of an analysis.
+     * 返回该分析上传的文档信息。
      */
     public static listDocuments<ThrowOnError extends boolean = true>(options: Options<analysesListDocumentsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListDocumentsResponses, analysesListDocumentsErrors, ThrowOnError>({
@@ -105,7 +105,7 @@ export class AnalysesService {
     /**
      * Update Analysis Config
      *
-     * Update extraction settings and re-run structural parsing.
+     * 更新抽取配置并重新执行结构解析。
      */
     public static updateAnalysisConfig<ThrowOnError extends boolean = true>(options: Options<analysesUpdateAnalysisConfigData, ThrowOnError>) {
         return (options.client ?? client).patch<analysesUpdateAnalysisConfigResponses, analysesUpdateAnalysisConfigErrors, ThrowOnError>({
@@ -120,9 +120,22 @@ export class AnalysesService {
     }
     
     /**
+     * Parse Analysis
+     *
+     * 只解析文档结构，生成需求单元与设计要素。
+     */
+    public static parseAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesParseAnalysisData, ThrowOnError>) {
+        return (options.client ?? client).post<analysesParseAnalysisResponses, analysesParseAnalysisErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/parse',
+            ...options
+        });
+    }
+    
+    /**
      * Start Analysis
      *
-     * Start the full analysis pipeline in the background.
+     * 在后台启动完整分析流水线。
      */
     public static startAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesStartAnalysisData, ThrowOnError>) {
         return (options.client ?? client).post<analysesStartAnalysisResponses, analysesStartAnalysisErrors, ThrowOnError>({
@@ -135,7 +148,7 @@ export class AnalysesService {
     /**
      * Rerun Analysis
      *
-     * Re-run an analysis and compute the differential report.
+     * 复检一次分析并计算差异。
      */
     public static rerunAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesRerunAnalysisData, ThrowOnError>) {
         return (options.client ?? client).post<analysesRerunAnalysisResponses, analysesRerunAnalysisErrors, ThrowOnError>({
@@ -148,7 +161,7 @@ export class AnalysesService {
     /**
      * List Parse Decisions
      *
-     * Return block-level LLM verdicts for audit.
+     * 返回解析审计用的块级判定结果。
      */
     public static listParseDecisions<ThrowOnError extends boolean = true>(options: Options<analysesListParseDecisionsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListParseDecisionsResponses, analysesListParseDecisionsErrors, ThrowOnError>({
@@ -161,7 +174,7 @@ export class AnalysesService {
     /**
      * List Units
      *
-     * Return requirement units.
+     * 返回需求单元。
      */
     public static listUnits<ThrowOnError extends boolean = true>(options: Options<analysesListUnitsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListUnitsResponses, analysesListUnitsErrors, ThrowOnError>({
@@ -174,7 +187,7 @@ export class AnalysesService {
     /**
      * List Atoms
      *
-     * Return canonical atoms.
+     * 返回合并后的原子需求。
      */
     public static listAtoms<ThrowOnError extends boolean = true>(options: Options<analysesListAtomsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListAtomsResponses, analysesListAtomsErrors, ThrowOnError>({
@@ -185,9 +198,22 @@ export class AnalysesService {
     }
     
     /**
+     * List Atom Sources
+     *
+     * 返回原子需求的来源单元关联。
+     */
+    public static listAtomSources<ThrowOnError extends boolean = true>(options: Options<analysesListAtomSourcesData, ThrowOnError>) {
+        return (options.client ?? client).get<analysesListAtomSourcesResponses, analysesListAtomSourcesErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/atom-sources',
+            ...options
+        });
+    }
+    
+    /**
      * List Elements
      *
-     * Return design elements.
+     * 返回设计要素。
      */
     public static listElements<ThrowOnError extends boolean = true>(options: Options<analysesListElementsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListElementsResponses, analysesListElementsErrors, ThrowOnError>({
@@ -200,7 +226,7 @@ export class AnalysesService {
     /**
      * List Mappings
      *
-     * Return atom-to-element mappings.
+     * 返回原子与要素的映射。
      */
     public static listMappings<ThrowOnError extends boolean = true>(options: Options<analysesListMappingsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListMappingsResponses, analysesListMappingsErrors, ThrowOnError>({
@@ -213,7 +239,7 @@ export class AnalysesService {
     /**
      * List Findings
      *
-     * Return findings with optional filters.
+     * 返回问题清单，支持按严重度、维度和状态过滤。
      */
     public static listFindings<ThrowOnError extends boolean = true>(options: Options<analysesListFindingsData, ThrowOnError>) {
         return (options.client ?? client).get<analysesListFindingsResponses, analysesListFindingsErrors, ThrowOnError>({
@@ -226,7 +252,7 @@ export class AnalysesService {
     /**
      * Export Analysis
      *
-     * Export the analysis report as Markdown or CSV.
+     * 导出 Markdown 或 CSV 报告。
      */
     public static exportAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesExportAnalysisData, ThrowOnError>) {
         return (options.client ?? client).get<analysesExportAnalysisResponses, analysesExportAnalysisErrors, ThrowOnError>({
@@ -237,11 +263,109 @@ export class AnalysesService {
     }
 }
 
+export class UnitsService {
+    /**
+     * Create Unit
+     *
+     * 在指定分析下新建需求单元。
+     */
+    public static createUnit<ThrowOnError extends boolean = true>(options: Options<unitsCreateUnitData, ThrowOnError>) {
+        return (options.client ?? client).post<unitsCreateUnitResponses, unitsCreateUnitErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/units',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Unit
+     *
+     * 删除需求单元，并清理其原子来源与孤立原子。
+     */
+    public static deleteUnit<ThrowOnError extends boolean = true>(options: Options<unitsDeleteUnitData, ThrowOnError>) {
+        return (options.client ?? client).delete<unitsDeleteUnitResponses, unitsDeleteUnitErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/units/{unit_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Unit
+     *
+     * 更新需求单元，并同步兜底原子。
+     */
+    public static updateUnit<ThrowOnError extends boolean = true>(options: Options<unitsUpdateUnitData, ThrowOnError>) {
+        return (options.client ?? client).patch<unitsUpdateUnitResponses, unitsUpdateUnitErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/units/{unit_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
+export class ElementsService {
+    /**
+     * Create Element
+     *
+     * 在指定分析下新建设计要素。
+     */
+    public static createElement<ThrowOnError extends boolean = true>(options: Options<elementsCreateElementData, ThrowOnError>) {
+        return (options.client ?? client).post<elementsCreateElementResponses, elementsCreateElementErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/elements',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Element
+     *
+     * 删除设计要素，并清理其映射边。
+     */
+    public static deleteElement<ThrowOnError extends boolean = true>(options: Options<elementsDeleteElementData, ThrowOnError>) {
+        return (options.client ?? client).delete<elementsDeleteElementResponses, elementsDeleteElementErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/elements/{element_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Element
+     *
+     * 更新设计要素。
+     */
+    public static updateElement<ThrowOnError extends boolean = true>(options: Options<elementsUpdateElementData, ThrowOnError>) {
+        return (options.client ?? client).patch<elementsUpdateElementResponses, elementsUpdateElementErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/elements/{element_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
 export class FindingsService {
     /**
      * Update Finding
      *
-     * Update a finding status or reviewer note.
+     * 更新问题的处理状态或复核备注。
      */
     public static updateFinding<ThrowOnError extends boolean = true>(options: Options<findingsUpdateFindingData, ThrowOnError>) {
         return (options.client ?? client).patch<findingsUpdateFindingResponses, findingsUpdateFindingErrors, ThrowOnError>({
@@ -256,7 +380,7 @@ export class MappingsService {
     /**
      * Review Mapping
      *
-     * Accept, reject or annotate one mapping.
+     * 接受、推翻或备注一条映射。
      */
     public static reviewMapping<ThrowOnError extends boolean = true>(options: Options<mappingsReviewMappingData, ThrowOnError>) {
         return (options.client ?? client).patch<mappingsReviewMappingResponses, mappingsReviewMappingErrors, ThrowOnError>({
@@ -270,6 +394,8 @@ export class MappingsService {
 export class UtilsService {
     /**
      * Health Check
+     *
+     * 返回服务健康状态。
      */
     public static healthCheck<ThrowOnError extends boolean = true>(options?: Options<utilsHealthCheckData, ThrowOnError>) {
         return (options?.client ?? client).get<utilsHealthCheckResponses, unknown, ThrowOnError>({
@@ -282,7 +408,7 @@ export class UtilsService {
     /**
      * Dependencies
      *
-     * Report connectivity and version status of external dependencies.
+     * 返回外部依赖的连通性与版本状态。
      */
     public static dependencies<ThrowOnError extends boolean = true>(options?: Options<utilsDependenciesData, ThrowOnError>) {
         return (options?.client ?? client).get<utilsDependenciesResponses, unknown, ThrowOnError>({

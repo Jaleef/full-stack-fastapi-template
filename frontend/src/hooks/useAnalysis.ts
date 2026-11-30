@@ -2,15 +2,25 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { AnalysesService, FindingsService, MappingsService } from "@/client"
+import {
+  AnalysesService,
+  ElementsService,
+  FindingsService,
+  MappingsService,
+  UnitsService,
+} from "@/client"
 import { client } from "@/client/client.gen"
 import type {
   Analysis,
   AtomicRequirement,
   Body_analyses_create_analysis,
   DesignElement,
+  ElementCreate,
+  ElementUpdate,
   ParseDecision,
   RequirementUnit,
+  UnitCreate,
+  UnitUpdate,
 } from "@/client/types.gen"
 
 const ANALYSES_KEY = ["analyses"] as const
@@ -126,6 +136,154 @@ export function useAnalysisPolling(analysisId: string) {
   })
 }
 
+function invalidateAnalysisData(
+  queryClient: ReturnType<typeof useQueryClient>,
+  analysisId: string,
+) {
+  for (const key of [
+    "analysis",
+    "units",
+    "atoms",
+    "atom-sources",
+    "elements",
+    "findings",
+    "mappings",
+  ]) {
+    queryClient.invalidateQueries({ queryKey: [key, analysisId] })
+  }
+  queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })
+}
+
+/** 执行结构解析。 */
+export function useParseAnalysis() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (analysisId: string) =>
+      (
+        await AnalysesService.parseAnalysis({
+          path: { analysis_id: analysisId },
+        })
+      ).data as Analysis,
+    onSuccess: (data) => {
+      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+    },
+  })
+}
+
+/** 新建需求单元。 */
+export function useCreateUnit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: { analysisId: string; body: UnitCreate }) =>
+      (
+        await UnitsService.createUnit({
+          path: { analysis_id: params.analysisId },
+          body: params.body,
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
+/** 更新需求单元。 */
+export function useUpdateUnit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: {
+      analysisId: string
+      unitId: string
+      body: UnitUpdate
+    }) =>
+      (
+        await UnitsService.updateUnit({
+          path: {
+            analysis_id: params.analysisId,
+            unit_id: params.unitId,
+          },
+          body: params.body,
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
+/** 删除需求单元。 */
+export function useDeleteUnit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: { analysisId: string; unitId: string }) =>
+      (
+        await UnitsService.deleteUnit({
+          path: {
+            analysis_id: params.analysisId,
+            unit_id: params.unitId,
+          },
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
+/** 新建设计要素。 */
+export function useCreateElement() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: { analysisId: string; body: ElementCreate }) =>
+      (
+        await ElementsService.createElement({
+          path: { analysis_id: params.analysisId },
+          body: params.body,
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
+/** 更新设计要素。 */
+export function useUpdateElement() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: {
+      analysisId: string
+      elementId: string
+      body: ElementUpdate
+    }) =>
+      (
+        await ElementsService.updateElement({
+          path: {
+            analysis_id: params.analysisId,
+            element_id: params.elementId,
+          },
+          body: params.body,
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
+/** 删除设计要素。 */
+export function useDeleteElement() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: { analysisId: string; elementId: string }) =>
+      (
+        await ElementsService.deleteElement({
+          path: {
+            analysis_id: params.analysisId,
+            element_id: params.elementId,
+          },
+        })
+      ).data,
+    onSuccess: (_data, variables) =>
+      invalidateAnalysisData(queryClient, variables.analysisId),
+  })
+}
+
 /** 原子来源。 */
 export interface AtomSource {
   id?: string
@@ -170,6 +328,7 @@ export function useElements(analysisId: string) {
     queryFn: async () => {
       const response = await AnalysesService.listElements({
         path: { analysis_id: analysisId },
+        query: { limit: 200 },
       })
       return (response.data ?? []) as DesignElement[]
     },
@@ -217,6 +376,7 @@ export function useFindings(_analysisId: string) {
     queryFn: async () => {
       const data = await AnalysesService.listFindings({
         path: { analysis_id: _analysisId },
+        query: { limit: 200 },
       })
       return data.data ?? []
     },
@@ -231,6 +391,7 @@ export function useMappings(_analysisId: string) {
     queryFn: async () => {
       const data = await AnalysesService.listMappings({
         path: { analysis_id: _analysisId },
+        query: { limit: 200 },
       })
       return data.data ?? []
     },

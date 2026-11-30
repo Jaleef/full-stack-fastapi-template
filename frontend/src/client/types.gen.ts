@@ -7,7 +7,10 @@ export type ClientOptions = {
 /**
  * Analysis
  *
- * One analysis run over a requirements document and a design document.
+ * 一次分析任务。
+ *
+ * 上传、解析、运行、复检都围绕这一行；进度与统计也写在这里。
+ * 其余业务表都通过 analysis_id 级联关联，删除本行即删除整次分析。
  */
 export type Analysis = {
     /**
@@ -93,7 +96,10 @@ export type Analysis = {
 /**
  * AnalysisDocument
  *
- * Uploaded source document belonging to an analysis.
+ * 一次分析上传的源文档。
+ *
+ * 正常恰好两条：role=requirements 与 role=design。
+ * 保存磁盘路径、内容哈希、解析告警，便于回溯与去重。
  */
 export type AnalysisDocument = {
     /**
@@ -137,7 +143,11 @@ export type AnalysisDocument = {
 /**
  * AtomMapping
  *
- * Judged link between an atom and a design element.
+ * 原子与设计要素的判定结果。
+ *
+ * relation 取 satisfy / partial / contradict / uncertain；
+ * 未覆盖不落成一行，而是“这个原子没有任何 satisfy/partial 边”。
+ * 人工复核可接受或推翻自动判定。
  */
 export type AtomMapping = {
     /**
@@ -193,9 +203,43 @@ export type AtomMapping = {
 };
 
 /**
+ * AtomSource
+ *
+ * 原子与需求单元的多对多连接。
+ *
+ * 每个来源保留自己的原文片段（span_text），
+ * 报告里展示证据时使用该单元自己的文字，而不是合并后的 canonical 文本。
+ */
+export type AtomSource = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Atom Id
+     */
+    atom_id: string;
+    /**
+     * Unit Id
+     */
+    unit_id: string;
+    /**
+     * Seq
+     */
+    seq?: number;
+    /**
+     * Span Text
+     */
+    span_text?: string;
+};
+
+/**
  * AtomicRequirement
  *
- * Canonical atomic requirement, after semantic merging.
+ * 原子需求：参与匹配的最小可验证断言。
+ *
+ * 语义等价的原子会合并成一行，来源单元通过 atom_source 保留多条，
+ * 因此“一个原子”可能同时属于多个需求单元。
  */
 export type AtomicRequirement = {
     /**
@@ -273,7 +317,7 @@ export type Body_analyses_create_analysis = {
 /**
  * DepStatus
  *
- * Status of one external dependency.
+ * 单个外部依赖的状态。
  */
 export type DepStatus = {
     /**
@@ -293,7 +337,10 @@ export type DepStatus = {
 /**
  * DesignElement
  *
- * A design element extracted from the design document.
+ * 设计要素：从设计文档抽出的可匹配对象。
+ *
+ * kind 覆盖 module / submodule / interface / data_table / page /
+ * algorithm / constraint / nfr。字段按类型可空，证据校验只认原始字段值。
  */
 export type DesignElement = {
     /**
@@ -427,9 +474,198 @@ export type DesignElement = {
 };
 
 /**
+ * DesignKind
+ *
+ * 设计要素类型。
+ */
+export type DesignKind = 'module' | 'submodule' | 'interface' | 'data_table' | 'page' | 'algorithm' | 'constraint' | 'nfr';
+
+/**
+ * ElementCreate
+ *
+ * 新建设计要素。
+ */
+export type ElementCreate = {
+    kind: DesignKind;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Code
+     */
+    code?: string | null;
+    /**
+     * Parent Code
+     */
+    parent_code?: string | null;
+    /**
+     * Level
+     */
+    level?: string | null;
+    /**
+     * Domain
+     */
+    domain?: string | null;
+    /**
+     * Section No
+     */
+    section_no?: string | null;
+    /**
+     * Section Title
+     */
+    section_title?: string | null;
+    /**
+     * Caption
+     */
+    caption?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Interface
+     */
+    interface?: string | null;
+    /**
+     * Input
+     */
+    input?: string | null;
+    /**
+     * Output
+     */
+    output?: string | null;
+    /**
+     * Performance
+     */
+    performance?: string | null;
+    /**
+     * Constraints
+     */
+    constraints?: string | null;
+    /**
+     * Test Points
+     */
+    test_points?: string | null;
+    /**
+     * Narrative
+     */
+    narrative?: string | null;
+    /**
+     * Fields
+     */
+    fields?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Attributes
+     */
+    attributes?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Raw Text
+     */
+    raw_text?: string | null;
+};
+
+/**
+ * ElementUpdate
+ *
+ * 更新设计要素；所有字段可选。
+ */
+export type ElementUpdate = {
+    kind?: DesignKind | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Code
+     */
+    code?: string | null;
+    /**
+     * Parent Code
+     */
+    parent_code?: string | null;
+    /**
+     * Level
+     */
+    level?: string | null;
+    /**
+     * Domain
+     */
+    domain?: string | null;
+    /**
+     * Section No
+     */
+    section_no?: string | null;
+    /**
+     * Section Title
+     */
+    section_title?: string | null;
+    /**
+     * Caption
+     */
+    caption?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Interface
+     */
+    interface?: string | null;
+    /**
+     * Input
+     */
+    input?: string | null;
+    /**
+     * Output
+     */
+    output?: string | null;
+    /**
+     * Performance
+     */
+    performance?: string | null;
+    /**
+     * Constraints
+     */
+    constraints?: string | null;
+    /**
+     * Test Points
+     */
+    test_points?: string | null;
+    /**
+     * Narrative
+     */
+    narrative?: string | null;
+    /**
+     * Fields
+     */
+    fields?: Array<{
+        [key: string]: unknown;
+    }> | null;
+    /**
+     * Attributes
+     */
+    attributes?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Raw Text
+     */
+    raw_text?: string | null;
+};
+
+/**
  * Finding
  *
- * A consistency finding produced by rules or semantic judging.
+ * 问题清单：由确定性规则或语义判定产生。
+ *
+ * unit_refs / atom_refs / element_refs 存外部编号或分析内 key 的数组，
+ * 不设外键，避免单条引用记录被删除后问题随之消失。
+ * fingerprint 用于复检时判断“新增 / 已闭环 / 仍存在”。
  */
 export type Finding = {
     /**
@@ -521,7 +757,10 @@ export type HTTPValidationError = {
 /**
  * ParseDecision
  *
- * LLM verdict for one document block (requirement or design).
+ * 解析审计：每个候选块是否被判定为需求或设计要素。
+ *
+ * 既记录被采纳的块，也记录被排除的块与理由，便于回答
+ * “这一段为什么没有进入分析”。
  */
 export type ParseDecision = {
     /**
@@ -577,7 +816,10 @@ export type ParseDecision = {
 /**
  * RequirementUnit
  *
- * A traceable requirement unit extracted from the requirements document.
+ * 需求单元：从需求文档抽出的可追溯容器。
+ *
+ * 一个单元会被拆成若干原子需求（atomic_requirement），
+ * 两者通过 atom_source 关联；父级综述单元标记 is_container，不单独计分。
  */
 export type RequirementUnit = {
     /**
@@ -644,6 +886,102 @@ export type RequirementUnit = {
      * Raw Text
      */
     raw_text?: string;
+};
+
+/**
+ * UnitCreate
+ *
+ * 新建需求单元。
+ */
+export type UnitCreate = {
+    /**
+     * External Id
+     */
+    external_id?: string | null;
+    /**
+     * Parent External Id
+     */
+    parent_external_id?: string | null;
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Raw Text
+     */
+    raw_text?: string | null;
+    /**
+     * Category
+     */
+    category?: string | null;
+    /**
+     * Domain
+     */
+    domain?: string | null;
+    /**
+     * Section No
+     */
+    section_no?: string | null;
+    /**
+     * Section Title
+     */
+    section_title?: string | null;
+    /**
+     * Is Container
+     */
+    is_container?: boolean;
+};
+
+/**
+ * UnitUpdate
+ *
+ * 更新需求单元；所有字段可选。
+ */
+export type UnitUpdate = {
+    /**
+     * External Id
+     */
+    external_id?: string | null;
+    /**
+     * Parent External Id
+     */
+    parent_external_id?: string | null;
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Raw Text
+     */
+    raw_text?: string | null;
+    /**
+     * Category
+     */
+    category?: string | null;
+    /**
+     * Domain
+     */
+    domain?: string | null;
+    /**
+     * Section No
+     */
+    section_no?: string | null;
+    /**
+     * Section Title
+     */
+    section_title?: string | null;
+    /**
+     * Is Container
+     */
+    is_container?: boolean | null;
 };
 
 /**
@@ -882,6 +1220,36 @@ export type analysesUpdateAnalysisConfigResponses = {
 
 export type analysesUpdateAnalysisConfigResponse = analysesUpdateAnalysisConfigResponses[keyof analysesUpdateAnalysisConfigResponses];
 
+export type analysesParseAnalysisData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/parse';
+};
+
+export type analysesParseAnalysisErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesParseAnalysisError = analysesParseAnalysisErrors[keyof analysesParseAnalysisErrors];
+
+export type analysesParseAnalysisResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type analysesParseAnalysisResponse = analysesParseAnalysisResponses[keyof analysesParseAnalysisResponses];
+
 export type analysesStartAnalysisData = {
     body?: never;
     path: {
@@ -955,6 +1323,14 @@ export type analysesListParseDecisionsData = {
          * Role
          */
         role?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/parse-decisions';
 };
@@ -992,6 +1368,14 @@ export type analysesListUnitsData = {
          * Uncovered
          */
         uncovered?: boolean;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/units';
 };
@@ -1016,6 +1400,36 @@ export type analysesListUnitsResponses = {
 
 export type analysesListUnitsResponse = analysesListUnitsResponses[keyof analysesListUnitsResponses];
 
+export type unitsCreateUnitData = {
+    body: UnitCreate;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/units';
+};
+
+export type unitsCreateUnitErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type unitsCreateUnitError = unitsCreateUnitErrors[keyof unitsCreateUnitErrors];
+
+export type unitsCreateUnitResponses = {
+    /**
+     * Successful Response
+     */
+    200: RequirementUnit;
+};
+
+export type unitsCreateUnitResponse = unitsCreateUnitResponses[keyof unitsCreateUnitResponses];
+
 export type analysesListAtomsData = {
     body?: never;
     path: {
@@ -1029,6 +1443,14 @@ export type analysesListAtomsData = {
          * With Sources
          */
         with_sources?: boolean;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/atoms';
 };
@@ -1053,6 +1475,38 @@ export type analysesListAtomsResponses = {
 
 export type analysesListAtomsResponse = analysesListAtomsResponses[keyof analysesListAtomsResponses];
 
+export type analysesListAtomSourcesData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/atom-sources';
+};
+
+export type analysesListAtomSourcesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesListAtomSourcesError = analysesListAtomSourcesErrors[keyof analysesListAtomSourcesErrors];
+
+export type analysesListAtomSourcesResponses = {
+    /**
+     * Response Analyses-List Atom Sources
+     *
+     * Successful Response
+     */
+    200: Array<AtomSource>;
+};
+
+export type analysesListAtomSourcesResponse = analysesListAtomSourcesResponses[keyof analysesListAtomSourcesResponses];
+
 export type analysesListElementsData = {
     body?: never;
     path: {
@@ -1070,6 +1524,14 @@ export type analysesListElementsData = {
          * Domain
          */
         domain?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/elements';
 };
@@ -1094,6 +1556,36 @@ export type analysesListElementsResponses = {
 
 export type analysesListElementsResponse = analysesListElementsResponses[keyof analysesListElementsResponses];
 
+export type elementsCreateElementData = {
+    body: ElementCreate;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/elements';
+};
+
+export type elementsCreateElementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type elementsCreateElementError = elementsCreateElementErrors[keyof elementsCreateElementErrors];
+
+export type elementsCreateElementResponses = {
+    /**
+     * Successful Response
+     */
+    200: DesignElement;
+};
+
+export type elementsCreateElementResponse = elementsCreateElementResponses[keyof elementsCreateElementResponses];
+
 export type analysesListMappingsData = {
     body?: never;
     path: {
@@ -1111,6 +1603,14 @@ export type analysesListMappingsData = {
          * Domain
          */
         domain?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/mappings';
 };
@@ -1156,6 +1656,14 @@ export type analysesListFindingsData = {
          * Status
          */
         status?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/analyses/{analysis_id}/findings';
 };
@@ -1212,6 +1720,150 @@ export type analysesExportAnalysisResponses = {
      */
     200: unknown;
 };
+
+export type unitsDeleteUnitData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+        /**
+         * Unit Id
+         */
+        unit_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/units/{unit_id}';
+};
+
+export type unitsDeleteUnitErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type unitsDeleteUnitError = unitsDeleteUnitErrors[keyof unitsDeleteUnitErrors];
+
+export type unitsDeleteUnitResponses = {
+    /**
+     * Response Units-Delete Unit
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type unitsDeleteUnitResponse = unitsDeleteUnitResponses[keyof unitsDeleteUnitResponses];
+
+export type unitsUpdateUnitData = {
+    body: UnitUpdate;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+        /**
+         * Unit Id
+         */
+        unit_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/units/{unit_id}';
+};
+
+export type unitsUpdateUnitErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type unitsUpdateUnitError = unitsUpdateUnitErrors[keyof unitsUpdateUnitErrors];
+
+export type unitsUpdateUnitResponses = {
+    /**
+     * Successful Response
+     */
+    200: RequirementUnit;
+};
+
+export type unitsUpdateUnitResponse = unitsUpdateUnitResponses[keyof unitsUpdateUnitResponses];
+
+export type elementsDeleteElementData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+        /**
+         * Element Id
+         */
+        element_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/elements/{element_id}';
+};
+
+export type elementsDeleteElementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type elementsDeleteElementError = elementsDeleteElementErrors[keyof elementsDeleteElementErrors];
+
+export type elementsDeleteElementResponses = {
+    /**
+     * Response Elements-Delete Element
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type elementsDeleteElementResponse = elementsDeleteElementResponses[keyof elementsDeleteElementResponses];
+
+export type elementsUpdateElementData = {
+    body: ElementUpdate;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+        /**
+         * Element Id
+         */
+        element_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/elements/{element_id}';
+};
+
+export type elementsUpdateElementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type elementsUpdateElementError = elementsUpdateElementErrors[keyof elementsUpdateElementErrors];
+
+export type elementsUpdateElementResponses = {
+    /**
+     * Successful Response
+     */
+    200: DesignElement;
+};
+
+export type elementsUpdateElementResponse = elementsUpdateElementResponses[keyof elementsUpdateElementResponses];
 
 export type findingsUpdateFindingData = {
     body?: never;
