@@ -15,6 +15,7 @@ import { Route as LayoutAnalysisAnalysisIdRouteImport } from './routes/_layout/a
 import { Route as LayoutAnalysisAnalysisIdIndexRouteImport } from './routes/_layout/analysis.$analysisId.index'
 import { Route as LayoutAnalysisAnalysisIdConsistencyRouteImport } from './routes/_layout/analysis.$analysisId.consistency'
 import { Route as LayoutAnalysisAnalysisIdDesignRouteImport } from './routes/_layout/analysis.$analysisId.design'
+import { Route as LayoutAnalysisAnalysisIdReportRouteImport } from './routes/_layout/analysis.$analysisId.report'
 import { Route as LayoutAnalysisAnalysisIdRequirementsRouteImport } from './routes/_layout/analysis.$analysisId.requirements'
 
 const LayoutRoute = LayoutRouteImport.update({
@@ -50,6 +51,12 @@ const LayoutAnalysisAnalysisIdDesignRoute =
     path: '/design',
     getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
   } as any)
+const LayoutAnalysisAnalysisIdReportRoute =
+  LayoutAnalysisAnalysisIdReportRouteImport.update({
+    id: '/report',
+    path: '/report',
+    getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
+  } as any)
 const LayoutAnalysisAnalysisIdRequirementsRoute =
   LayoutAnalysisAnalysisIdRequirementsRouteImport.update({
     id: '/requirements',
@@ -62,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
   '/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
   '/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
@@ -69,6 +77,7 @@ export interface FileRoutesByTo {
   '/': typeof LayoutIndexRoute
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
   '/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
   '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
@@ -79,6 +88,7 @@ export interface FileRoutesById {
   '/_layout/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
   '/_layout/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/_layout/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/_layout/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
   '/_layout/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
   '/_layout/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
@@ -89,6 +99,7 @@ export interface FileRouteTypes {
     | '/analysis/$analysisId'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
+    | '/analysis/$analysisId/report'
     | '/analysis/$analysisId/requirements'
     | '/analysis/$analysisId/'
   fileRoutesByTo: FileRoutesByTo
@@ -96,6 +107,7 @@ export interface FileRouteTypes {
     | '/'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
+    | '/analysis/$analysisId/report'
     | '/analysis/$analysisId/requirements'
     | '/analysis/$analysisId'
   id:
@@ -105,6 +117,7 @@ export interface FileRouteTypes {
     | '/_layout/analysis/$analysisId'
     | '/_layout/analysis/$analysisId/consistency'
     | '/_layout/analysis/$analysisId/design'
+    | '/_layout/analysis/$analysisId/report'
     | '/_layout/analysis/$analysisId/requirements'
     | '/_layout/analysis/$analysisId/'
   fileRoutesById: FileRoutesById
@@ -157,6 +170,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAnalysisAnalysisIdDesignRouteImport
       parentRoute: typeof LayoutAnalysisAnalysisIdRoute
     }
+    '/_layout/analysis/$analysisId/report': {
+      id: '/_layout/analysis/$analysisId/report'
+      path: '/report'
+      fullPath: '/analysis/$analysisId/report'
+      preLoaderRoute: typeof LayoutAnalysisAnalysisIdReportRouteImport
+      parentRoute: typeof LayoutAnalysisAnalysisIdRoute
+    }
     '/_layout/analysis/$analysisId/requirements': {
       id: '/_layout/analysis/$analysisId/requirements'
       path: '/requirements'
@@ -170,6 +190,7 @@ declare module '@tanstack/react-router' {
 interface LayoutAnalysisAnalysisIdRouteChildren {
   LayoutAnalysisAnalysisIdConsistencyRoute: typeof LayoutAnalysisAnalysisIdConsistencyRoute
   LayoutAnalysisAnalysisIdDesignRoute: typeof LayoutAnalysisAnalysisIdDesignRoute
+  LayoutAnalysisAnalysisIdReportRoute: typeof LayoutAnalysisAnalysisIdReportRoute
   LayoutAnalysisAnalysisIdRequirementsRoute: typeof LayoutAnalysisAnalysisIdRequirementsRoute
   LayoutAnalysisAnalysisIdIndexRoute: typeof LayoutAnalysisAnalysisIdIndexRoute
 }
@@ -179,6 +200,7 @@ const LayoutAnalysisAnalysisIdRouteChildren: LayoutAnalysisAnalysisIdRouteChildr
     LayoutAnalysisAnalysisIdConsistencyRoute:
       LayoutAnalysisAnalysisIdConsistencyRoute,
     LayoutAnalysisAnalysisIdDesignRoute: LayoutAnalysisAnalysisIdDesignRoute,
+    LayoutAnalysisAnalysisIdReportRoute: LayoutAnalysisAnalysisIdReportRoute,
     LayoutAnalysisAnalysisIdRequirementsRoute:
       LayoutAnalysisAnalysisIdRequirementsRoute,
     LayoutAnalysisAnalysisIdIndexRoute: LayoutAnalysisAnalysisIdIndexRoute,

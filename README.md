@@ -12,8 +12,8 @@
 - 设计侧：模块、子模块、数据表、约束、页面要素抽取
 - 确定性规则：编号/父级、缺字段、表题、版本、约束、术语、数据表等
 - 可选语义分析：embedding + BM25F + pgvector + LLM 裁决，生成原子—要素映射
-- Web：分析历史、进度轮询、概览、问题清单、映射三视图、审计页、导出
-- 导出：Markdown、CSV（UTF-8 BOM）
+- Web：工作台、需求单元、设计要素、一致性页签、固定详情面板、报告页
+- 导出：完整 Markdown 报告（需求/设计/问题/映射）、CSV（UTF-8 BOM）
 
 ## 技术栈
 
@@ -40,8 +40,10 @@ backend/
     run_design_pipeline.py
   tests/                 单元/接口/异构夹具测试
 frontend/
-  src/routes/            工作台、分析详情
+  src/routes/            工作台、需求、设计、一致性、报告
   src/components/Analysis/
+  src/components/Requirements/
+  src/components/Design/
   src/hooks/useAnalysis.ts
 docs/
   implementation-order.md

@@ -1,4 +1,11 @@
-import { FileSearch } from "lucide-react"
+import { useRouterState } from "@tanstack/react-router"
+import {
+  Download,
+  FileSearch,
+  LayoutDashboard,
+  Layers,
+  ListChecks,
+} from "lucide-react"
 
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -10,9 +17,44 @@ import {
 } from "@/components/ui/sidebar"
 import { type Item, Main } from "./Main"
 
-const items: Item[] = [{ icon: FileSearch, title: "一致性分析", path: "/" }]
+function useAnalysisId(): string | null {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const match = pathname.match(/^\/analysis\/([^/]+)/)
+  return match?.[1] ?? null
+}
 
 export function AppSidebar() {
+  const analysisId = useAnalysisId()
+  const items: Item[] = [
+    { icon: LayoutDashboard, title: "工作台", path: "/" },
+    ...(analysisId
+      ? [
+          {
+            icon: ListChecks,
+            title: "需求单元",
+            path: `/analysis/${analysisId}/requirements`,
+          },
+          {
+            icon: Layers,
+            title: "设计要素",
+            path: `/analysis/${analysisId}/design`,
+          },
+          {
+            icon: FileSearch,
+            title: "一致性分析",
+            path: `/analysis/${analysisId}/consistency`,
+          },
+          {
+            icon: Download,
+            title: "导出报告",
+            path: `/analysis/${analysisId}/report`,
+          },
+        ]
+      : []),
+  ]
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-4 py-6 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:items-center">

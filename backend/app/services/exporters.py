@@ -72,6 +72,20 @@ def render_markdown(session: Session, analysis_id: uuid.UUID) -> str:
             )
         ).all()
     )
+    units = list(
+        session.exec(
+            select(RequirementUnit)
+            .where(RequirementUnit.analysis_id == analysis_id)
+            .order_by(RequirementUnit.order_index)
+        ).all()
+    )
+    elements = list(
+        session.exec(
+            select(DesignElement)
+            .where(DesignElement.analysis_id == analysis_id)
+            .order_by(DesignElement.order_index)
+        ).all()
+    )
     mapping_count = len(
         session.exec(
             select(AtomMapping.id).where(
@@ -117,6 +131,45 @@ def render_markdown(session: Session, analysis_id: uuid.UUID) -> str:
                 sha=(document.sha256 or "")[:16],
             )
         )
+
+    lines.extend(
+        [
+            "",
+            "## 需求单元",
+            "",
+            "| 编号 | 标题 | 描述 | 分类 | 域 | 章节 |",
+            "|---|---|---|---|---|---|",
+        ]
+    )
+    for unit in units:
+        lines.append(
+            f"| {_escape(unit.external_id)} | "
+            f"{_escape(unit.title or unit.description)} | "
+            f"{_escape((unit.description or '')[:160])} | "
+            f"{_escape(unit.category)} | {_escape(unit.domain)} | "
+            f"{_escape(unit.section_no)} |"
+        )
+    if not units:
+        lines.append("| - | 无需求单元 | - | - | - | - |")
+
+    lines.extend(
+        [
+            "",
+            "## 设计要素",
+            "",
+            "| 类型 | 编号 | 名称 | 描述 | 域 | 章节 |",
+            "|---|---|---|---|---|---|",
+        ]
+    )
+    for element in elements:
+        lines.append(
+            f"| {_escape(element.kind)} | {_escape(element.code)} | "
+            f"{_escape(element.name)} | "
+            f"{_escape((element.description or '')[:160])} | "
+            f"{_escape(element.domain)} | {_escape(element.section_no)} |"
+        )
+    if not elements:
+        lines.append("| - | - | 无设计要素 | - | - | - |")
 
     lines.extend(
         [

@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from "react"
 import type { DesignElement } from "@/client/types.gen"
 import { ElementDeleteDialog } from "@/components/Design/ElementDeleteDialog"
 import { ElementFormDialog } from "@/components/Design/ElementFormDialog"
-import { ElementSheet } from "@/components/Design/ElementSheet"
+import { ElementDetailPanel } from "@/components/Design/ElementDetailPanel"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -147,8 +147,8 @@ export function DesignPage({ analysisId }: DesignPageProps) {
   )
 
   return (
-    <div className="space-y-4">
-      <Card>
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <Card className="min-w-0">
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">设计要素</CardTitle>
@@ -291,12 +291,8 @@ export function DesignPage({ analysisId }: DesignPageProps) {
         </CardContent>
       </Card>
 
-      <ElementSheet
+      <ElementDetailPanel
         element={selected}
-        open={Boolean(selected)}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null)
-        }}
         onEdit={() => {
           if (!selected) return
           setEditing(selected)

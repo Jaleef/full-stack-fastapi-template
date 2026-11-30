@@ -64,6 +64,8 @@ def test_export_markdown(client: TestClient, session: Session) -> None:
     assert response.status_code == 200
     text = response.content.decode("utf-8")
     assert "# 一致性分析报告" in text
+    assert "## 需求单元" in text
+    assert "## 设计要素" in text
     assert "测试问题" in text
     assert "confirmed" in text
     assert "attachment;" in response.headers["content-disposition"]

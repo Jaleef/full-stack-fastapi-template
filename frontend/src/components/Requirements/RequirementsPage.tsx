@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
 import { UnitDeleteDialog } from "@/components/Requirements/UnitDeleteDialog"
 import { UnitFormDialog } from "@/components/Requirements/UnitFormDialog"
-import { UnitSheet } from "@/components/Requirements/UnitSheet"
+import { UnitDetailPanel } from "@/components/Requirements/UnitDetailPanel"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -115,8 +115,8 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <Card className="min-w-0">
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">需求单元</CardTitle>
@@ -261,18 +261,16 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
         </CardContent>
       </Card>
 
-      <UnitSheet
+      <UnitDetailPanel
         unit={selected}
-        atoms={selected ? (atomsByUnit.get(selected.id ?? "") ?? []) : []}
+        atoms={
+          selected ? (atomsByUnit.get(selected.id ?? "") ?? []) : []
+        }
         sources={
           selected
             ? sources.filter((source) => source.unit_id === selected.id)
             : []
         }
-        open={Boolean(selected)}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null)
-        }}
         onEdit={() => {
           if (!selected) return
           setEditing(selected)
