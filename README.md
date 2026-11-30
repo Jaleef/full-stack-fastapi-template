@@ -2,7 +2,7 @@
 
 面向“需求规格说明 ↔ 设计说明”的文档一致性分析工具：上传两份 `.docx`，完成结构切块、需求单元/原子抽取、设计要素抽取、确定性规则检查、可选语义映射，并在 Web 页面中查看结论、问题、映射与审计记录，支持 Markdown/CSV 导出。
 
-> 当前进度 **71 / 73**，详见 [docs/implementation-order.md](docs/implementation-order.md)。
+> 当前进度 **72 / 73**，详见 [docs/implementation-order.md](docs/implementation-order.md)。
 > 当前多智能体语义阶段支持**受控子集**，尚未对全部单元/要素运行；规则链路与 API/前端主链路已贯通。
 
 ## 功能
@@ -172,21 +172,21 @@ pnpm run build
 
 ## 常用 API
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/v1/analyses` | 上传两份 docx |
-| POST | `/api/v1/analyses/sample` | 使用内置样例 |
-| POST | `/api/v1/analyses/{id}/run` | 后台运行 |
-| GET | `/api/v1/analyses/{id}` | 进度与统计 |
-| PATCH | `/api/v1/analyses/{id}/config` | 改来源/页范围/语义开关并重解析 |
-| GET | `/api/v1/analyses/{id}/units` | 需求单元 |
-| GET | `/api/v1/analyses/{id}/atoms` | 原子需求 |
-| GET | `/api/v1/analyses/{id}/elements` | 设计要素 |
-| GET | `/api/v1/analyses/{id}/mappings` | 映射 |
-| GET | `/api/v1/analyses/{id}/findings` | 问题 |
-| PATCH | `/api/v1/findings/{id}` | 复核问题 |
-| PATCH | `/api/v1/mappings/{id}` | 复核映射 |
-| GET | `/api/v1/analyses/{id}/export?format=md\|csv` | 导出 |
+| 方法  | 路径                                           | 说明                           |
+| ----- | ---------------------------------------------- | ------------------------------ |
+| POST  | `/api/v1/analyses`                           | 上传两份 docx                  |
+| POST  | `/api/v1/analyses/sample`                    | 使用内置样例                   |
+| POST  | `/api/v1/analyses/{id}/run`                  | 后台运行                       |
+| GET   | `/api/v1/analyses/{id}`                      | 进度与统计                     |
+| PATCH | `/api/v1/analyses/{id}/config`               | 改来源/页范围/语义开关并重解析 |
+| GET   | `/api/v1/analyses/{id}/units`                | 需求单元                       |
+| GET   | `/api/v1/analyses/{id}/atoms`                | 原子需求                       |
+| GET   | `/api/v1/analyses/{id}/elements`             | 设计要素                       |
+| GET   | `/api/v1/analyses/{id}/mappings`             | 映射                           |
+| GET   | `/api/v1/analyses/{id}/findings`             | 问题                           |
+| PATCH | `/api/v1/findings/{id}`                      | 复核问题                       |
+| PATCH | `/api/v1/mappings/{id}`                      | 复核映射                       |
+| GET   | `/api/v1/analyses/{id}/export?format=md\|csv` | 导出                           |
 
 ### 可选语义分析
 
@@ -234,5 +234,4 @@ backend/artifacts/dev_run_findings.json
 
 按 [docs/implementation-order.md](docs/implementation-order.md) 继续：
 
-- **I4**：全量验证
 - **I5**：演示走查
