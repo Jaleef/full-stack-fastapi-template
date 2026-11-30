@@ -2,7 +2,7 @@
 
 面向“需求规格说明 ↔ 设计说明”的文档一致性分析工具：上传两份 `.docx`，完成结构切块、需求单元/原子抽取、设计要素抽取、确定性规则检查、可选语义映射，并在 Web 页面中查看结论、问题、映射与审计记录，支持 Markdown/CSV 导出。
 
-> 当前进度 **81 / 91**，详见 [docs/implementation-order.md](docs/implementation-order.md)。
+> 当前进度 **82 / 91**，详见 [docs/implementation-order.md](docs/implementation-order.md)。
 > 当前多智能体语义阶段支持**受控子集**，尚未对全部单元/要素运行；规则链路与 API/前端主链路已贯通。
 
 ## 功能
@@ -234,5 +234,5 @@ backend/artifacts/dev_run_findings.json
 
 按 [docs/implementation-order.md](docs/implementation-order.md) 继续：
 
-- **J10–J18**：前端工作流增强（需求/设计/一致性页）
+- **J11–J18**：前端工作流增强（需求/设计/一致性页）
 - **I5**：演示走查

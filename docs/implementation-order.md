@@ -5,10 +5,10 @@
 
 ## 当前进度
 
-- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4、J1–J9，共 81 / 91 步
+- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4、J1–J10，共 82 / 91 步
 - **部分完成**：无
-- **当前进行到**：**J10（分析布局路由）**
-- **下一步**：J10–J18 完成后，回到 I5（演示走查）
+- **当前进行到**：**J11（需求列表）**
+- **下一步**：J11–J18 完成后，回到 I5（演示走查）
 
 > 说明：H1（生成前端客户端、路由骨架、侧边栏）在 Step 0 中提前完成，不阻塞后端进度。
 
@@ -35,8 +35,8 @@
 | G API 与导出 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
 | H 前端 | 9 | 9 ✅ / 0 🟡 / 0 ⬜ |
 | I 联调与交付 | 5 | 4 ✅ / 0 🟡 / 1 ⬜ |
-| J 前端工作流增强 | 18 | 9 ✅ / 0 🟡 / 9 ⬜ |
-| **合计** | **91** | **81 ✅ / 0 🟡 / 10 ⬜** |
+| J 前端工作流增强 | 18 | 10 ✅ / 0 🟡 / 8 ⬜ |
+| **合计** | **91** | **82 ✅ / 0 🟡 / 9 ⬜** |
 
 ---
 
@@ -174,7 +174,7 @@
 | J7 | CRUD API 测试 | `tests/api/test_crud_integration.py`：多实体、级联、运行中保护 | 新增测试通过 | ✅（3 tests；多实体、shared atom、运行中 409） |
 | J8 | 解析→编辑→运行测试 | 上传→parse→编辑单元→run；断言编辑保留、findings 更新 | 新增工作流测试通过 | ✅（1 test；手动单元/要素运行后保留） |
 | J9 | 前端 client 与 hooks | 重新生成 client；增加 useParseAnalysis、unit/element CRUD mutations | client 包含新端点；tsc 通过 | ✅（UnitsService/ElementsService/parseAnalysis；tsc + build） |
-| J10 | 分析布局路由 | `analysis.$analysisId.tsx` 改为布局 + 页签；新增 requirements/design/consistency 子路由 | 三个页签可切换，刷新不 404 | ⬜ |
+| J10 | 分析布局路由 | `analysis.$analysisId.tsx` 改为布局 + 页签；新增 requirements/design/consistency 子路由 | 三个页签可切换，刷新不 404 | ✅（布局/页签/子路由/默认跳转；tsc + build） |
 | J11 | 需求列表 | 需求页：搜索、分类/域过滤、行点击 | 展示全部单元；过滤正确 | ⬜ |
 | J12 | 需求详情 Sheet | 右侧 Sheet 展示单元字段 + 原子需求（文本/kind/source/merge_method） | 点击单元能看到其原子 | ⬜ |
 | J13 | 需求 CRUD UI | 新建/编辑 Dialog、删除确认；成功后刷新列表与 analysis | 新增/编辑/删除可回显 | ⬜ |

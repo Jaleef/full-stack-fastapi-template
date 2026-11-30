@@ -12,6 +12,10 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutAnalysisAnalysisIdRouteImport } from './routes/_layout/analysis.$analysisId'
+import { Route as LayoutAnalysisAnalysisIdIndexRouteImport } from './routes/_layout/analysis.$analysisId.index'
+import { Route as LayoutAnalysisAnalysisIdConsistencyRouteImport } from './routes/_layout/analysis.$analysisId.consistency'
+import { Route as LayoutAnalysisAnalysisIdDesignRouteImport } from './routes/_layout/analysis.$analysisId.design'
+import { Route as LayoutAnalysisAnalysisIdRequirementsRouteImport } from './routes/_layout/analysis.$analysisId.requirements'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
@@ -28,27 +32,81 @@ const LayoutAnalysisAnalysisIdRoute =
     path: '/analysis/$analysisId',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutAnalysisAnalysisIdIndexRoute =
+  LayoutAnalysisAnalysisIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
+  } as any)
+const LayoutAnalysisAnalysisIdConsistencyRoute =
+  LayoutAnalysisAnalysisIdConsistencyRouteImport.update({
+    id: '/consistency',
+    path: '/consistency',
+    getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
+  } as any)
+const LayoutAnalysisAnalysisIdDesignRoute =
+  LayoutAnalysisAnalysisIdDesignRouteImport.update({
+    id: '/design',
+    path: '/design',
+    getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
+  } as any)
+const LayoutAnalysisAnalysisIdRequirementsRoute =
+  LayoutAnalysisAnalysisIdRequirementsRouteImport.update({
+    id: '/requirements',
+    path: '/requirements',
+    getParentRoute: () => LayoutAnalysisAnalysisIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
-  '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRoute
+  '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
+  '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
+  '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
+  '/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof LayoutIndexRoute
-  '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRoute
+  '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
+  '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
+  '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_layout': typeof LayoutRouteWithChildren
   '/_layout/': typeof LayoutIndexRoute
-  '/_layout/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRoute
+  '/_layout/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
+  '/_layout/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
+  '/_layout/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
+  '/_layout/analysis/$analysisId/requirements': typeof LayoutAnalysisAnalysisIdRequirementsRoute
+  '/_layout/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/analysis/$analysisId'
+  fullPaths:
+    | '/'
+    | '/analysis/$analysisId'
+    | '/analysis/$analysisId/consistency'
+    | '/analysis/$analysisId/design'
+    | '/analysis/$analysisId/requirements'
+    | '/analysis/$analysisId/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/analysis/$analysisId'
-  id: '__root__' | '/_layout' | '/_layout/' | '/_layout/analysis/$analysisId'
+  to:
+    | '/'
+    | '/analysis/$analysisId/consistency'
+    | '/analysis/$analysisId/design'
+    | '/analysis/$analysisId/requirements'
+    | '/analysis/$analysisId'
+  id:
+    | '__root__'
+    | '/_layout'
+    | '/_layout/'
+    | '/_layout/analysis/$analysisId'
+    | '/_layout/analysis/$analysisId/consistency'
+    | '/_layout/analysis/$analysisId/design'
+    | '/_layout/analysis/$analysisId/requirements'
+    | '/_layout/analysis/$analysisId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -78,17 +136,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAnalysisAnalysisIdRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/analysis/$analysisId/': {
+      id: '/_layout/analysis/$analysisId/'
+      path: '/'
+      fullPath: '/analysis/$analysisId/'
+      preLoaderRoute: typeof LayoutAnalysisAnalysisIdIndexRouteImport
+      parentRoute: typeof LayoutAnalysisAnalysisIdRoute
+    }
+    '/_layout/analysis/$analysisId/consistency': {
+      id: '/_layout/analysis/$analysisId/consistency'
+      path: '/consistency'
+      fullPath: '/analysis/$analysisId/consistency'
+      preLoaderRoute: typeof LayoutAnalysisAnalysisIdConsistencyRouteImport
+      parentRoute: typeof LayoutAnalysisAnalysisIdRoute
+    }
+    '/_layout/analysis/$analysisId/design': {
+      id: '/_layout/analysis/$analysisId/design'
+      path: '/design'
+      fullPath: '/analysis/$analysisId/design'
+      preLoaderRoute: typeof LayoutAnalysisAnalysisIdDesignRouteImport
+      parentRoute: typeof LayoutAnalysisAnalysisIdRoute
+    }
+    '/_layout/analysis/$analysisId/requirements': {
+      id: '/_layout/analysis/$analysisId/requirements'
+      path: '/requirements'
+      fullPath: '/analysis/$analysisId/requirements'
+      preLoaderRoute: typeof LayoutAnalysisAnalysisIdRequirementsRouteImport
+      parentRoute: typeof LayoutAnalysisAnalysisIdRoute
+    }
   }
 }
 
+interface LayoutAnalysisAnalysisIdRouteChildren {
+  LayoutAnalysisAnalysisIdConsistencyRoute: typeof LayoutAnalysisAnalysisIdConsistencyRoute
+  LayoutAnalysisAnalysisIdDesignRoute: typeof LayoutAnalysisAnalysisIdDesignRoute
+  LayoutAnalysisAnalysisIdRequirementsRoute: typeof LayoutAnalysisAnalysisIdRequirementsRoute
+  LayoutAnalysisAnalysisIdIndexRoute: typeof LayoutAnalysisAnalysisIdIndexRoute
+}
+
+const LayoutAnalysisAnalysisIdRouteChildren: LayoutAnalysisAnalysisIdRouteChildren =
+  {
+    LayoutAnalysisAnalysisIdConsistencyRoute:
+      LayoutAnalysisAnalysisIdConsistencyRoute,
+    LayoutAnalysisAnalysisIdDesignRoute: LayoutAnalysisAnalysisIdDesignRoute,
+    LayoutAnalysisAnalysisIdRequirementsRoute:
+      LayoutAnalysisAnalysisIdRequirementsRoute,
+    LayoutAnalysisAnalysisIdIndexRoute: LayoutAnalysisAnalysisIdIndexRoute,
+  }
+
+const LayoutAnalysisAnalysisIdRouteWithChildren =
+  LayoutAnalysisAnalysisIdRoute._addFileChildren(
+    LayoutAnalysisAnalysisIdRouteChildren,
+  )
+
 interface LayoutRouteChildren {
   LayoutIndexRoute: typeof LayoutIndexRoute
-  LayoutAnalysisAnalysisIdRoute: typeof LayoutAnalysisAnalysisIdRoute
+  LayoutAnalysisAnalysisIdRoute: typeof LayoutAnalysisAnalysisIdRouteWithChildren
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutIndexRoute: LayoutIndexRoute,
-  LayoutAnalysisAnalysisIdRoute: LayoutAnalysisAnalysisIdRoute,
+  LayoutAnalysisAnalysisIdRoute: LayoutAnalysisAnalysisIdRouteWithChildren,
 }
 
 const LayoutRouteWithChildren =
