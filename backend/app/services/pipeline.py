@@ -399,64 +399,69 @@ def _build_decisions(
     analysis_id: uuid.UUID,
     requirement_pairs,
     design_pairs,
+    scope: str = "all",
 ) -> list[ParseDecision]:
     """为审计页生成规则层面的块判定。"""
     decisions: list[ParseDecision] = []
 
-    for block, section in requirement_pairs:
-        is_requirement = (
-            block.kind == BlockKind.TABLE
-            and any(
-                row and row[0] and "需求描述" in row[0]
-                for row in (block.table or [])
+    if scope in {"all", "requirements"}:
+        for block, section in requirement_pairs:
+            is_requirement = (
+                block.kind == BlockKind.TABLE
+                and any(
+                    row and row[0] and "需求描述" in row[0]
+                    for row in (block.table or [])
+                )
             )
-        )
-        decisions.append(
-            ParseDecision(
-                analysis_id=analysis_id,
-                role="requirements",
-                block_index=block.index,
-                section_no=section.number or None,
-                section_title=section.title or None,
-                text=block.text or "",
-                verdict="requirement" if is_requirement else "not_requirement",
-                kind="requirement" if is_requirement else None,
-                reason=(
-                    "需求描述表"
-                    if is_requirement
-                    else "页范围内非需求描述表"
-                ),
-                order_index=block.index,
+            decisions.append(
+                ParseDecision(
+                    analysis_id=analysis_id,
+                    role="requirements",
+                    block_index=block.index,
+                    section_no=section.number or None,
+                    section_title=section.title or None,
+                    text=block.text or "",
+                    verdict=(
+                        "requirement" if is_requirement else "not_requirement"
+                    ),
+                    kind="requirement" if is_requirement else None,
+                    reason=(
+                        "需求描述表"
+                        if is_requirement
+                        else "页范围内非需求描述表"
+                    ),
+                    order_index=block.index,
+                )
             )
-        )
 
-    for block, section in design_pairs:
-        if block.kind == BlockKind.TABLE:
-            kind = rule_kind(block, section.title) or DesignKind.MODULE
-            verdict = "element"
-            reason = f"设计表按 {kind.value} 抽取"
-        else:
-            kind = rule_kind(block, section.title)
-            verdict = "element" if kind else "not_element"
-            reason = (
-                f"规则识别为 {kind.value}"
-                if kind
-                else "正文/图片/图题/公式，未进入规则抽取"
+    if scope in {"all", "design"}:
+        for block, section in design_pairs:
+            if block.kind == BlockKind.TABLE:
+                kind = rule_kind(block, section.title) or DesignKind.MODULE
+                verdict = "element"
+                reason = f"设计表按 {kind.value} 抽取"
+            else:
+                kind = rule_kind(block, section.title)
+                verdict = "element" if kind else "not_element"
+                reason = (
+                    f"规则识别为 {kind.value}"
+                    if kind
+                    else "正文/图片/图题/公式，未进入规则抽取"
+                )
+            decisions.append(
+                ParseDecision(
+                    analysis_id=analysis_id,
+                    role="design",
+                    block_index=block.index,
+                    section_no=section.number or None,
+                    section_title=section.title or None,
+                    text=block.text or "",
+                    verdict=verdict,
+                    kind=kind.value if kind else None,
+                    reason=reason,
+                    order_index=block.index,
+                )
             )
-        decisions.append(
-            ParseDecision(
-                analysis_id=analysis_id,
-                role="design",
-                block_index=block.index,
-                section_no=section.number or None,
-                section_title=section.title or None,
-                text=block.text or "",
-                verdict=verdict,
-                kind=kind.value if kind else None,
-                reason=reason,
-                order_index=block.index,
-            )
-        )
 
     return decisions
 
@@ -486,6 +491,67 @@ def _clear_consistency_results(
         session.exec(
             delete(model).where(model.analysis_id == analysis_id)
         )
+    session.commit()
+
+
+def _clear_requirement_results(
+    session: Session,
+    analysis_id: uuid.UUID,
+) -> None:
+    """只清理需求侧结果，保留设计要素。"""
+    session.exec(
+        delete(Finding).where(Finding.analysis_id == analysis_id)
+    )
+    session.exec(
+        delete(AtomMapping).where(AtomMapping.analysis_id == analysis_id)
+    )
+    session.exec(
+        delete(ParseDecision).where(
+            ParseDecision.analysis_id == analysis_id,
+            ParseDecision.role == "requirements",
+        )
+    )
+    unit_ids = select(RequirementUnit.id).where(
+        RequirementUnit.analysis_id == analysis_id
+    )
+    session.exec(
+        delete(AtomSource).where(AtomSource.unit_id.in_(unit_ids))
+    )
+    session.exec(
+        delete(AtomicRequirement).where(
+            AtomicRequirement.analysis_id == analysis_id
+        )
+    )
+    session.exec(
+        delete(RequirementUnit).where(
+            RequirementUnit.analysis_id == analysis_id
+        )
+    )
+    session.commit()
+
+
+def _clear_design_results(
+    session: Session,
+    analysis_id: uuid.UUID,
+) -> None:
+    """只清理设计侧结果，保留需求单元和原子。"""
+    session.exec(
+        delete(Finding).where(Finding.analysis_id == analysis_id)
+    )
+    session.exec(
+        delete(AtomMapping).where(AtomMapping.analysis_id == analysis_id)
+    )
+    session.exec(
+        delete(ParseDecision).where(
+            ParseDecision.analysis_id == analysis_id,
+            ParseDecision.role == "design",
+        )
+    )
+    session.exec(
+        delete(DesignElement).where(
+            DesignElement.analysis_id == analysis_id
+        )
+    )
     session.commit()
 
 
@@ -903,18 +969,87 @@ def _atomize_units(
     return len(atoms)
 
 
-def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
-    """只执行结构解析：单元、要素、块判定，不运行一致性规则。"""
+def _parse_design_batches(
+    session: Session,
+    analysis: Analysis,
+    design_blocks,
+    analysis_id: uuid.UUID,
+    design_client,
+    run_id: str,
+) -> int:
+    """分批抽取并提交设计要素，返回本批数量。"""
+    table_pairs = [
+        pair for pair in design_blocks if pair[0].kind == BlockKind.TABLE
+    ]
+    text_pairs = [
+        pair for pair in design_blocks if pair[0].kind != BlockKind.TABLE
+    ]
+    table_batches = max(
+        1,
+        (len(table_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
+    )
+    text_batches = max(
+        1,
+        (len(text_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
+    )
+    element_count = 0
+
+    for batch_index, batch in enumerate(
+        _iter_elements(table_pairs, analysis_id, client=None),
+        start=1,
+    ):
+        _check_cancelled(session, analysis_id, run_id)
+        if batch:
+            session.add_all(batch)
+            session.commit()
+            element_count += len(batch)
+        analysis.stats = {
+            **(analysis.stats or {}),
+            "elements": element_count,
+        }
+        progress = 80 + int(5 * min(batch_index, table_batches) / table_batches)
+        _update(session, analysis, progress, "design")
+
+    for batch_index, batch in enumerate(
+        _iter_elements(text_pairs, analysis_id, design_client),
+        start=1,
+    ):
+        _check_cancelled(session, analysis_id, run_id)
+        if batch:
+            session.add_all(batch)
+            session.commit()
+            element_count += len(batch)
+        analysis.stats = {
+            **(analysis.stats or {}),
+            "elements": element_count,
+        }
+        progress = 85 + int(
+            10 * min(batch_index, text_batches) / text_batches
+        )
+        _update(session, analysis, progress, "design")
+
+    return element_count
+
+
+def parse_structure(
+    session: Session,
+    analysis_id: uuid.UUID,
+    scope: str = "all",
+) -> Analysis:
+    """按范围执行结构解析：all / requirements / design。"""
+    if scope not in {"all", "requirements", "design"}:
+        raise ValueError("scope 必须是 all、requirements 或 design")
     analysis = session.get(Analysis, analysis_id)
     if analysis is None:
         raise ValueError("分析不存在")
 
+    previous_stats = dict(analysis.stats or {})
     analysis.status = "running"
     analysis.progress = 0
     analysis.stage = "parsing"
     analysis.error = None
     analysis.finished_at = None
-    stats = dict(analysis.stats or {})
+    stats = dict(previous_stats)
     stats.pop("cancel_requested", None)
     stats["cancelled"] = False
     run_id = uuid.uuid4().hex
@@ -926,13 +1061,16 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
     try:
         _check_cancelled(session, analysis_id, run_id)
         _update(session, analysis, 5, "clear")
-        _clear_results(session, analysis_id)
+        if scope == "requirements":
+            _clear_requirement_results(session, analysis_id)
+        elif scope == "design":
+            _clear_design_results(session, analysis_id)
+        else:
+            _clear_results(session, analysis_id)
 
         _update(session, analysis, 20, "parse")
         requirement_blocks, design_blocks = _load_blocks(session, analysis)
 
-        _update(session, analysis, 45, "units")
-        units = _read_units(requirement_blocks, analysis_id)
         client = build_client(settings) if settings.llm_enabled else None
         design_client = (
             build_client(
@@ -948,78 +1086,43 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
             if settings.embedding_enabled
             else None
         )
+
         atom_count = 0
-        if units:
-            batch_size = max(1, settings.EXTRACT_BATCH_SIZE * 2)
-            for offset in range(0, len(units), batch_size):
-                _check_cancelled(session, analysis_id, run_id)
-                batch = units[offset : offset + batch_size]
-                session.add_all(batch)
-                session.commit()
-                atom_count += _atomize_units(
-                    session,
-                    batch,
-                    atom_count,
-                    client,
-                    embedder,
-                    run_id,
-                )
-                progress = 45 + int(30 * min(offset + len(batch), len(units)) / len(units))
-                _update(session, analysis, progress, "atoms")
+        if scope in {"all", "requirements"}:
+            _update(session, analysis, 45, "units")
+            units = _read_units(requirement_blocks, analysis_id)
+            if units:
+                batch_size = max(1, settings.EXTRACT_BATCH_SIZE * 2)
+                for offset in range(0, len(units), batch_size):
+                    _check_cancelled(session, analysis_id, run_id)
+                    batch = units[offset : offset + batch_size]
+                    session.add_all(batch)
+                    session.commit()
+                    atom_count += _atomize_units(
+                        session,
+                        batch,
+                        atom_count,
+                        client,
+                        embedder,
+                        run_id,
+                    )
+                    progress = 45 + int(
+                        30
+                        * min(offset + len(batch), len(units))
+                        / len(units)
+                    )
+                    _update(session, analysis, progress, "atoms")
 
         _update(session, analysis, 80, "design")
-        table_pairs = [
-            pair for pair in design_blocks if pair[0].kind == BlockKind.TABLE
-        ]
-        text_pairs = [
-            pair for pair in design_blocks if pair[0].kind != BlockKind.TABLE
-        ]
-        table_batches = max(
-            1,
-            (len(table_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
-        )
-        text_batches = max(
-            1,
-            (len(text_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
-        )
-        element_count = 0
-
-        # 先写表格，保证即使正文 LLM 很慢，表格要素也能立即出现在页面上
-        for batch_index, batch in enumerate(
-            _iter_elements(table_pairs, analysis_id, client=None),
-            start=1,
-        ):
-            _check_cancelled(session, analysis_id, run_id)
-            if batch:
-                session.add_all(batch)
-                session.commit()
-                element_count += len(batch)
-                analysis.stats = {
-                    **(analysis.stats or {}),
-                    "elements": element_count,
-                }
-            progress = 80 + int(5 * min(batch_index, table_batches) / table_batches)
-            _update(session, analysis, progress, "design")
-
-        for batch_index, batch in enumerate(
-            _iter_elements(text_pairs, analysis_id, design_client),
-            start=1,
-        ):
-            _check_cancelled(session, analysis_id, run_id)
-            if batch:
-                session.add_all(batch)
-                session.commit()
-                element_count += len(batch)
-                analysis.stats = {
-                    **(analysis.stats or {}),
-                    "elements": element_count,
-                }
-            progress = 85 + int(
-                10 * min(batch_index, text_batches) / text_batches
+        if scope in {"all", "design"}:
+            _parse_design_batches(
+                session,
+                analysis,
+                design_blocks,
+                analysis_id,
+                design_client,
+                run_id,
             )
-            _update(session, analysis, progress, "design")
-
-        elements = element_count
 
         _check_cancelled(session, analysis_id, run_id)
         _update(session, analysis, 95, "audit")
@@ -1027,15 +1130,48 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
             analysis_id,
             requirement_blocks,
             design_blocks,
+            scope=scope,
         )
         session.add_all(decisions)
         session.commit()
 
+        unit_count = len(
+            session.exec(
+                select(RequirementUnit.id).where(
+                    RequirementUnit.analysis_id == analysis_id
+                )
+            ).all()
+        )
+        atom_count = len(
+            session.exec(
+                select(AtomicRequirement.id).where(
+                    AtomicRequirement.analysis_id == analysis_id
+                )
+            ).all()
+        )
+        element_count = len(
+            session.exec(
+                select(DesignElement.id).where(
+                    DesignElement.analysis_id == analysis_id
+                )
+            ).all()
+        )
+        requirements_parsed = scope in {"all", "requirements"} or bool(
+            previous_stats.get("requirements_parsed")
+            or previous_stats.get("structure_parsed")
+        )
+        design_parsed = scope in {"all", "design"} or bool(
+            previous_stats.get("design_parsed")
+            or previous_stats.get("structure_parsed")
+        )
+
         analysis.stats = {
             **(analysis.stats or {}),
-            "structure_parsed": True,
-            "units": len(units),
-            "elements": elements,
+            "structure_parsed": bool(requirements_parsed and design_parsed),
+            "requirements_parsed": requirements_parsed,
+            "design_parsed": design_parsed,
+            "units": unit_count,
+            "elements": element_count,
             "atoms": atom_count,
             "findings": 0,
             "dirty": False,

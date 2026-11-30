@@ -13,7 +13,7 @@ import {
   useAnalysis,
   useAtomSources,
   useAtoms,
-  useParseAnalysis,
+  useParseRequirements,
   useUnits,
 } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -28,7 +28,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const { data: atoms = [] } = useAtoms(analysisId)
   const { data: sources = [] } = useAtomSources(analysisId)
   const { data: analysis } = useAnalysis(analysisId)
-  const parseMutation = useParseAnalysis()
+  const parseMutation = useParseRequirements()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
   const [query, setQuery] = useState("")
@@ -76,7 +76,9 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
     })
   }, [units, query, domain])
 
-  const structureParsed = Boolean(analysis?.stats?.structure_parsed)
+  const structureParsed = Boolean(
+    analysis?.stats?.requirements_parsed ?? analysis?.stats?.structure_parsed,
+  )
   const needsSectionRefresh =
     structureParsed &&
     (units as RequirementUnit[]).some(
@@ -87,7 +89,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
     if (
       structureParsed &&
       !window.confirm(
-        "重新解析会清空当前需求单元、原子和设计要素，并重建解析结果。确定继续吗？",
+        "重新解析需求单元会清空当前需求单元、原子、映射和问题，但不会重建设计要素。确定继续吗？",
       )
     ) {
       return

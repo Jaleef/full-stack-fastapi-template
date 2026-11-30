@@ -12,7 +12,7 @@ import {
   useAnalysis,
   useCancelAnalysis,
   useElements,
-  useParseAnalysis,
+  useParseDesign,
 } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
 import { designElementNumber } from "@/lib/units"
@@ -38,7 +38,7 @@ export function DesignPage({ analysisId }: DesignPageProps) {
     analysisId,
     analysis?.status === "running" ? 1500 : false,
   )
-  const parseMutation = useParseAnalysis()
+  const parseMutation = useParseDesign()
   const cancelMutation = useCancelAnalysis()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
@@ -119,13 +119,15 @@ export function DesignPage({ analysisId }: DesignPageProps) {
     return { modules, children, orphans, others }
   }, [filtered])
 
-  const structureParsed = Boolean(analysis?.stats?.structure_parsed)
+  const structureParsed = Boolean(
+    analysis?.stats?.design_parsed ?? analysis?.stats?.structure_parsed,
+  )
 
   const parse = () => {
     if (
       structureParsed &&
       !window.confirm(
-        "重新解析会清空当前需求单元、原子和设计要素，并重建解析结果。确定继续吗？",
+        "重新解析设计要素会清空当前设计要素、映射和问题，但不会重建需求单元与原子。确定继续吗？",
       )
     ) {
       return

@@ -420,6 +420,40 @@ def parse_analysis(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/{analysis_id}/parse/requirements", response_model=Analysis)
+def parse_requirements(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> Analysis:
+    """只重新解析需求单元与原子，保留设计要素。"""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行")
+    try:
+        return parse_structure(session, analysis_id, scope="requirements")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{analysis_id}/parse/design", response_model=Analysis)
+def parse_design(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> Analysis:
+    """只重新解析设计要素，保留需求单元与原子。"""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行")
+    try:
+        return parse_structure(session, analysis_id, scope="design")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/{analysis_id}/cancel", response_model=Analysis)
 def cancel_analysis(
     session: SessionDep,

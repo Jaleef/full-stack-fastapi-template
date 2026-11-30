@@ -170,6 +170,38 @@ export function useParseAnalysis() {
   })
 }
 
+/** 只重新解析需求单元与原子。 */
+export function useParseRequirements() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (analysisId: string) =>
+      (
+        await client.post<Analysis>({
+          url: `/api/v1/analyses/${analysisId}/parse/requirements`,
+        })
+      ).data as Analysis,
+    onSuccess: (data) => {
+      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+    },
+  })
+}
+
+/** 只重新解析设计要素。 */
+export function useParseDesign() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (analysisId: string) =>
+      (
+        await client.post<Analysis>({
+          url: `/api/v1/analyses/${analysisId}/parse/design`,
+        })
+      ).data as Analysis,
+    onSuccess: (data) => {
+      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+    },
+  })
+}
+
 /** 停止当前解析。 */
 export function useCancelAnalysis() {
   const queryClient = useQueryClient()
