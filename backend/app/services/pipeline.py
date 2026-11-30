@@ -32,11 +32,11 @@ from app.services.checks import (
     run_rules,
 )
 from app.services.design import (
-    extract_constraint,
-    extract_data_table,
-    extract_module,
     extract_page,
+    extract_table_element,
+    extract_text_element,
     infer_domain,
+    judge_blocks,
     prepare_elements_for_retrieval,
     rule_kind,
 )
@@ -55,7 +55,7 @@ from app.services.mapping import (
     validate_evidence,
     validate_refs,
 )
-from app.services.parsing import Profile, assign_sections
+from app.services.parsing import assign_sections
 from app.services.requirements import (
     AtomDraft,
     build_atoms,
@@ -234,65 +234,87 @@ def _read_headings(pairs) -> list[Heading]:
 def _read_elements(
     pairs,
     analysis_id: uuid.UUID,
+    client=None,
 ) -> list[DesignElement]:
-    """规则抽取设计要素。"""
-    profile = Profile(name="generic")
+    """表格全部落为设计要素；正文交由 LLM 判断，图片/图题/公式忽略。"""
     elements: list[DesignElement] = []
-    last_paragraph: dict[str, str] = {}
-
+    text_blocks = []
+    text_titles = []
     for block, section in pairs:
-        if block.kind == BlockKind.PARAGRAPH and block.text:
-            if block.text.strip() != section.title.strip():
-                last_paragraph[section.number] = block.text
+        if (
+            block.kind == BlockKind.PARAGRAPH
+            and block.text
+            and block.text.strip() != section.title.strip()
+        ):
+            text_blocks.append(block)
+            text_titles.append(section.title or "")
 
-        if block.kind != BlockKind.TABLE:
-            if block.kind == BlockKind.PARAGRAPH:
-                kind = rule_kind(block, section.title)
-                if kind == DesignKind.PAGE:
-                    elements.append(
-                        extract_page(
-                            analysis_id,
-                            block,
-                            section_no=section.number or None,
-                            section_title=section.title or None,
-                        )
-                    )
+    text_decisions = {}
+    if client is not None and text_blocks:
+        try:
+            decisions = judge_blocks(
+                client,
+                text_blocks,
+                text_titles,
+                batch_size=12,
+                force=True,
+            )
+            text_decisions = {
+                decision.index: decision for decision in decisions
+            }
+        except LLMError:
+            text_decisions = {}
+
+    text_index = 0
+    for block, section in pairs:
+        if block.kind == BlockKind.TABLE:
+            elements.append(
+                extract_table_element(
+                    analysis_id,
+                    block,
+                    section_no=section.number or None,
+                    section_title=section.title or None,
+                )
+            )
             continue
 
+        if block.kind != BlockKind.PARAGRAPH or not block.text:
+            continue
+
+        if block.text.strip() == section.title.strip():
+            continue
+
+        current_index = text_index
+        text_index += 1
         kind = rule_kind(block, section.title)
-        if kind == DesignKind.MODULE:
+        if client is None and kind == DesignKind.PAGE:
             elements.append(
-                extract_module(
-                    analysis_id,
-                    block,
-                    profile=profile,
-                    section_no=section.number or None,
-                    section_title=section.title or None,
-                )
-            )
-        elif kind == DesignKind.DATA_TABLE:
-            elements.append(
-                extract_data_table(
-                    analysis_id,
-                    block,
-                    name=(
-                        block.caption
-                        or last_paragraph.get(section.number)
-                        or section.title
-                    ),
-                    section_no=section.number or None,
-                    section_title=section.title or None,
-                )
-            )
-        elif kind == DesignKind.CONSTRAINT:
-            elements.extend(
-                extract_constraint(
+                extract_page(
                     analysis_id,
                     block,
                     section_no=section.number or None,
                     section_title=section.title or None,
                 )
             )
+            continue
+
+        decision = text_decisions.get(current_index)
+        if decision is None or decision.verdict != "element":
+            continue
+        try:
+            element_kind = DesignKind(decision.kind)
+        except (TypeError, ValueError):
+            element_kind = kind or DesignKind.MODULE
+        elements.append(
+            extract_text_element(
+                analysis_id,
+                block,
+                element_kind,
+                section_no=section.number or None,
+                section_title=section.title or None,
+            )
+        )
+
     return elements
 
 
@@ -352,7 +374,18 @@ def _build_decisions(
         )
 
     for block, section in design_pairs:
-        kind = rule_kind(block, section.title)
+        if block.kind == BlockKind.TABLE:
+            kind = rule_kind(block, section.title) or DesignKind.MODULE
+            verdict = "element"
+            reason = f"设计表按 {kind.value} 抽取"
+        else:
+            kind = rule_kind(block, section.title)
+            verdict = "element" if kind else "not_element"
+            reason = (
+                f"规则识别为 {kind.value}"
+                if kind
+                else "正文/图片/图题/公式，未进入规则抽取"
+            )
         decisions.append(
             ParseDecision(
                 analysis_id=analysis_id,
@@ -361,13 +394,9 @@ def _build_decisions(
                 section_no=section.number or None,
                 section_title=section.title or None,
                 text=block.text or "",
-                verdict="element" if kind else "not_element",
+                verdict=verdict,
                 kind=kind.value if kind else None,
-                reason=(
-                    f"规则识别为 {kind.value}"
-                    if kind
-                    else "规则未识别为设计要素"
-                ),
+                reason=reason,
                 order_index=block.index,
             )
         )
@@ -836,14 +865,14 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
 
         _update(session, analysis, 45, "units")
         units = _read_units(requirement_blocks, analysis_id)
+        client = build_client(settings) if settings.llm_enabled else None
+        embedder = (
+            build_embedding_client(settings)
+            if settings.embedding_enabled
+            else None
+        )
         atom_count = 0
         if units:
-            client = build_client(settings) if settings.llm_enabled else None
-            embedder = (
-                build_embedding_client(settings)
-                if settings.embedding_enabled
-                else None
-            )
             batch_size = max(1, settings.EXTRACT_BATCH_SIZE * 2)
             for offset in range(0, len(units), batch_size):
                 batch = units[offset : offset + batch_size]
@@ -860,7 +889,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
                 _update(session, analysis, progress, "atoms")
 
         _update(session, analysis, 80, "design")
-        elements = _read_elements(design_blocks, analysis_id)
+        elements = _read_elements(design_blocks, analysis_id, client)
         session.add_all(elements)
         session.commit()
 

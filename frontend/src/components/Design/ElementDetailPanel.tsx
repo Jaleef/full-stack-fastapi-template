@@ -49,6 +49,14 @@ export function ElementDetailPanel({
   const endpoints = Array.isArray(element.attributes?.api_endpoints)
     ? element.attributes.api_endpoints.map(String)
     : []
+  const tableRows = Array.isArray(element.attributes?.table_rows)
+    ? element.attributes.table_rows
+        .filter((item): item is Record<string, unknown> => Boolean(item))
+        .map((item) => ({
+          name: String(item.name ?? "-"),
+          value: String(item.value ?? ""),
+        }))
+    : []
 
   return (
     <Card className="flex h-full min-h-[420px] flex-col overflow-hidden">
@@ -121,6 +129,26 @@ export function ElementDetailPanel({
                       <td className="px-2 py-1.5">
                         {String(field.meaning ?? field.description ?? "-")}
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {tableRows.length > 0 && (
+          <section>
+            <h3 className="text-sm font-medium">表格信息</h3>
+            <div className="mt-2 overflow-x-auto rounded-md border">
+              <table className="w-full text-xs">
+                <tbody>
+                  {tableRows.map((row, index) => (
+                    <tr key={`row-${index}`} className="border-t">
+                      <td className="w-28 px-2 py-1.5 text-muted-foreground">
+                        {row.name}
+                      </td>
+                      <td className="px-2 py-1.5">{row.value}</td>
                     </tr>
                   ))}
                 </tbody>
