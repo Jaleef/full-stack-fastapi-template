@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Database,
   FileText,
-  Play,
   RefreshCw,
 } from "lucide-react"
 import { useState } from "react"
@@ -22,8 +21,11 @@ import useCustomToast from "@/hooks/useCustomToast"
 
 interface ParseConfirmProps {
   analysis: Analysis
+  parsePending?: boolean
   onUpdated?: (analysis: Analysis) => void
-  onStart?: () => void
+  onParse?: () => void
+  onOpenRequirements?: () => void
+  onOpenConsistency?: () => void
 }
 
 interface DocumentStats {
@@ -74,8 +76,11 @@ function readSource(analysis: Analysis, role: string): string {
 
 export function ParseConfirm({
   analysis,
+  parsePending = false,
   onUpdated,
-  onStart,
+  onParse,
+  onOpenRequirements,
+  onOpenConsistency,
 }: ParseConfirmProps) {
   const documents = readDocuments(analysis)
   const [sources, setSources] = useState<Record<string, string>>({
@@ -113,7 +118,7 @@ export function ParseConfirm({
           <CardTitle>解析确认</CardTitle>
           <CardDescription>
             {analysis.title}：共 {totalBlocks} 个结构块、{totalTables} 张表。
-            确认来源无误后开始运行分析。
+            确认来源无误后解析文档，进入需求/设计页检查。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -209,10 +214,35 @@ export function ParseConfirm({
               <RefreshCw className="size-4" />
               {updateMutation.isPending ? "重解析中..." : "应用来源并重解析"}
             </Button>
-            <Button type="button" onClick={onStart} disabled={!analysis.id}>
-              <Play className="size-4" />
-              开始分析
+            <Button
+              type="button"
+              onClick={onParse}
+              disabled={parsePending || !analysis.id}
+            >
+              <RefreshCw
+                className={`size-4 ${parsePending ? "animate-spin" : ""}`}
+              />
+              {parsePending ? "解析中..." : "解析文档并进入需求页"}
             </Button>
+            {Boolean(analysis.stats?.structure_parsed) &&
+              onOpenRequirements && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onOpenRequirements}
+                >
+                  查看已有需求单元
+                </Button>
+              )}
+            {Boolean(analysis.stats?.structure_parsed) && onOpenConsistency && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onOpenConsistency}
+              >
+                一致性分析
+              </Button>
+            )}
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
               <Database className="size-3.5" />
               重解析只改变切块来源，不会重新上传文件

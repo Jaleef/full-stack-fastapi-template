@@ -7,7 +7,7 @@ import { AnalysisHistory } from "@/components/Analysis/AnalysisHistory"
 import { ParseConfirm } from "@/components/Analysis/ParseConfirm"
 import { UploadPanel } from "@/components/Analysis/UploadPanel"
 import { Button } from "@/components/ui/button"
-import { useStartAnalysis } from "@/hooks/useAnalysis"
+import { useParseAnalysis } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
 
 export const Route = createFileRoute("/_layout/")({
@@ -19,21 +19,24 @@ export const Route = createFileRoute("/_layout/")({
 
 function WorkspacePage() {
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const startMutation = useStartAnalysis()
+  const parseMutation = useParseAnalysis()
   const navigate = useNavigate()
-  const { showErrorToast } = useCustomToast()
+  const { showErrorToast, showSuccessToast } = useCustomToast()
 
-  const start = () => {
+  const parse = () => {
     if (!analysis?.id) return
-    startMutation.mutate(analysis.id, {
-      onSuccess: (started) => {
+    const analysisId = analysis.id
+    parseMutation.mutate(analysisId, {
+      onSuccess: (parsed) => {
+        setAnalysis(parsed)
+        showSuccessToast("结构解析完成，已进入需求单元")
         navigate({
-          to: "/analysis/$analysisId",
-          params: { analysisId: started.id ?? analysis.id ?? "" },
+          to: "/analysis/$analysisId/requirements",
+          params: { analysisId },
         })
       },
       onError: (error) =>
-        showErrorToast(error instanceof Error ? error.message : "启动失败"),
+        showErrorToast(error instanceof Error ? error.message : "解析失败"),
     })
   }
 
@@ -49,7 +52,7 @@ function WorkspacePage() {
             需求与设计一致性分析
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            上传两份文档，先确认解析统计，再运行规则与语义分析。
+            上传两份文档，确认解析统计后进入需求/设计页，再运行一致性分析。
           </p>
         </div>
         {analysis && (
@@ -67,15 +70,30 @@ function WorkspacePage() {
       {analysis ? (
         <ParseConfirm
           analysis={analysis}
+          parsePending={parseMutation.isPending}
           onUpdated={setAnalysis}
-          onStart={start}
+          onParse={parse}
+          onOpenRequirements={() =>
+            analysis.id &&
+            navigate({
+              to: "/analysis/$analysisId/requirements",
+              params: { analysisId: analysis.id },
+            })
+          }
+          onOpenConsistency={() =>
+            analysis.id &&
+            navigate({
+              to: "/analysis/$analysisId/consistency",
+              params: { analysisId: analysis.id },
+            })
+          }
         />
       ) : (
         <UploadPanel onCreated={setAnalysis} />
       )}
 
-      {startMutation.isPending && (
-        <p className="text-sm text-muted-foreground">正在启动分析...</p>
+      {parseMutation.isPending && (
+        <p className="text-sm text-muted-foreground">正在解析文档结构...</p>
       )}
 
       <AnalysisHistory />
