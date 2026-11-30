@@ -35,7 +35,7 @@ from app.models import (
 )
 from app.services.docx_reader import iter_blocks
 from app.services.exporters import render_csv, render_markdown, safe_filename
-from app.services.pipeline import run_pipeline_task
+from app.services.pipeline import parse_structure, run_pipeline_task
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -399,6 +399,24 @@ def update_analysis_config(
     session.commit()
     session.refresh(analysis)
     return analysis
+
+
+@router.post("/{analysis_id}/parse", response_model=Analysis)
+def parse_analysis(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> Analysis:
+    """只解析文档结构，生成需求单元与设计要素。"""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status == "running":
+        raise HTTPException(status_code=409, detail="分析正在运行")
+
+    try:
+        return parse_structure(session, analysis_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/{analysis_id}/run", response_model=Analysis)

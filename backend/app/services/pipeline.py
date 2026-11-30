@@ -646,6 +646,122 @@ def _run_semantic_stage(
     }
 
 
+def _load_blocks(
+    session: Session,
+    analysis: Analysis,
+) -> tuple[list, list]:
+    """加载两份文档并按配置页范围切块。"""
+    documents = list(
+        session.exec(
+            select(AnalysisDocument).where(
+                AnalysisDocument.analysis_id == analysis.id
+            )
+        ).all()
+    )
+    if len(documents) != 2:
+        raise ValueError("分析必须包含需求与设计两份文档")
+    by_role = {document.role: document for document in documents}
+    if "requirements" not in by_role or "design" not in by_role:
+        raise ValueError("缺少 requirements 或 design 文档")
+
+    requirement_start, requirement_end = _page_range_for(
+        analysis,
+        "requirements",
+        settings.REQUIREMENT_PAGE_START,
+        settings.REQUIREMENT_PAGE_END or None,
+    )
+    design_start, design_end = _page_range_for(
+        analysis,
+        "design",
+        settings.DESIGN_PAGE_START,
+        settings.DESIGN_PAGE_END or None,
+    )
+    requirement_blocks = list(
+        iter_blocks(
+            by_role["requirements"].stored_path,
+            page_start=requirement_start,
+            page_end=requirement_end,
+        )
+    )
+    design_blocks = list(
+        iter_blocks(
+            by_role["design"].stored_path,
+            page_start=design_start,
+            page_end=design_end,
+        )
+    )
+    return requirement_blocks, design_blocks
+
+
+def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
+    """只执行结构解析：单元、要素、块判定，不运行一致性规则。"""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise ValueError("分析不存在")
+
+    analysis.status = "running"
+    analysis.progress = 0
+    analysis.stage = "parsing"
+    analysis.error = None
+    analysis.finished_at = None
+    session.add(analysis)
+    session.commit()
+
+    try:
+        _update(session, analysis, 5, "clear")
+        _clear_results(session, analysis_id)
+
+        _update(session, analysis, 20, "parse")
+        requirement_blocks, design_blocks = _load_blocks(session, analysis)
+
+        _update(session, analysis, 45, "units")
+        units = _read_units(requirement_blocks, analysis_id)
+        session.add_all(units)
+        session.commit()
+
+        _update(session, analysis, 70, "design")
+        elements = _read_elements(design_blocks, analysis_id)
+        session.add_all(elements)
+        session.commit()
+
+        _update(session, analysis, 90, "audit")
+        decisions = _build_decisions(
+            analysis_id,
+            list(assign_sections(requirement_blocks)),
+            list(assign_sections(design_blocks)),
+        )
+        session.add_all(decisions)
+        session.commit()
+
+        analysis.stats = {
+            **(analysis.stats or {}),
+            "structure_parsed": True,
+            "units": len(units),
+            "elements": len(elements),
+            "findings": 0,
+            "dirty": False,
+            "parsed_at": datetime.now(UTC).isoformat(),
+        }
+        analysis.progress = 100
+        analysis.stage = "parsed"
+        analysis.status = "parsed"
+        analysis.finished_at = datetime.now(UTC)
+        session.add(analysis)
+        session.commit()
+        session.refresh(analysis)
+        return analysis
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        analysis = session.get(Analysis, analysis_id)
+        if analysis is not None:
+            analysis.status = "failed"
+            analysis.stage = "failed"
+            analysis.error = str(exc)[:2000]
+            session.add(analysis)
+            session.commit()
+        raise
+
+
 def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     """同步执行规则流水线，期间持续写进度。"""
     analysis = session.get(Analysis, analysis_id)
