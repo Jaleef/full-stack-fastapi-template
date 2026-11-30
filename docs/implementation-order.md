@@ -5,10 +5,10 @@
 
 ## 当前进度
 
-- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4，共 72 / 73 步
+- **已完成**：Step 0（清理模板 + 骨架）、A1–A7、B1–B8、C1–C7、D1–D8、E1–E9、F1–F12、G1–G8、H1–H9、I1–I4、J1，共 73 / 91 步
 - **部分完成**：无
-- **当前进行到**：**I5（演示走查）**
-- **下一步**：I5（演示走查）→ 最终验收
+- **当前进行到**：**J2（需求单元 CRUD API）**
+- **下一步**：J2–J18 完成后，回到 I5（演示走查）
 
 > 说明：H1（生成前端客户端、路由骨架、侧边栏）在 Step 0 中提前完成，不阻塞后端进度。
 
@@ -35,7 +35,8 @@
 | G API 与导出 | 8 | 8 ✅ / 0 🟡 / 0 ⬜ |
 | H 前端 | 9 | 9 ✅ / 0 🟡 / 0 ⬜ |
 | I 联调与交付 | 5 | 4 ✅ / 0 🟡 / 1 ⬜ |
-| **合计** | **73** | **72 ✅ / 0 🟡 / 1 ⬜** |
+| J 前端工作流增强 | 18 | 1 ✅ / 0 🟡 / 17 ⬜ |
+| **合计** | **91** | **73 ✅ / 0 🟡 / 18 ⬜** |
 
 ---
 
@@ -156,6 +157,32 @@
 | I3 | 文档与脚本 | README、`.env.local.example`、演示步骤 | 新人可按文档跑起来 | ✅（README/demo/env example/快速开始） |
 | I4 | 全量验证 | pytest、ruff、前端 build、迁移 | 全绿 | ✅（179 tests、ruff、pnpm build、alembic head/check） |
 | I5 | 演示走查 | 按演示脚本走一遍 | 无阻断问题 | ⬜ |
+
+## J. 前端工作流增强（18 步，I5 前执行）
+
+> 编号追加在 I 后，但执行顺序为 J1–J18 → I5 最终演示走查。
+> 以现有 `Analysis` 作为“项目”容器，不新增 `Project` 表。
+
+| # | 小步 | 要做什么 | 完成判据 | 状态 |
+|---|---|---|---|---|
+| J1 | API 请求模型 | `app/api/schemas.py`：`UnitCreate/UnitUpdate/ElementCreate/ElementUpdate`；校验 kind、必填字段 | 非法 kind/空名称 422 | ✅（6 tests；schemas + 校验） |
+| J2 | 需求单元 CRUD API | `routes/units.py`：POST/PATCH/DELETE 嵌套在 analysis 下；创建兜底原子；删除清理 source/孤立原子 | 创建/修改/删除落库；404/422 正确 | ⬜ |
+| J3 | 设计要素 CRUD API | `routes/elements.py`：POST/PATCH/DELETE；自动 `element_key`；删除级联 mapping | 三类 kind 可增删改；归属校验通过 | ⬜ |
+| J4 | 结构解析接口 | `POST /analyses/{id}/parse`；`pipeline.parse_structure` 重建 units/elements/decisions | 返回 stats.units/elements；不生成 findings | ⬜ |
+| J5 | 兜底原子与编辑同步 | 每单元 1 条 `merge_method=unit_fallback` 原子；编辑单元时同步 fallback 原子与 source span | 需求详情能看到原子；编辑后原子文本同步 | ⬜ |
+| J6 | 脏状态 | `mark_structure_dirty`：CRUD 后 `status=parsed`、`stats.dirty=true` | 编辑后一致性页出现“结果已过期” | ⬜ |
+| J7 | CRUD API 测试 | `tests/api/test_units.py`、`test_elements.py`：增删改、级联、404/422 | 新增测试通过 | ⬜ |
+| J8 | 解析→编辑→运行测试 | 上传→parse→编辑单元→run；断言编辑保留、findings 更新 | 新增工作流测试通过 | ⬜ |
+| J9 | 前端 client 与 hooks | 重新生成 client；增加 useParseAnalysis、unit/element CRUD mutations | client 包含新端点；tsc 通过 | ⬜ |
+| J10 | 分析布局路由 | `analysis.$analysisId.tsx` 改为布局 + 页签；新增 requirements/design/consistency 子路由 | 三个页签可切换，刷新不 404 | ⬜ |
+| J11 | 需求列表 | 需求页：搜索、分类/域过滤、行点击 | 展示全部单元；过滤正确 | ⬜ |
+| J12 | 需求详情 Sheet | 右侧 Sheet 展示单元字段 + 原子需求（文本/kind/source/merge_method） | 点击单元能看到其原子 | ⬜ |
+| J13 | 需求 CRUD UI | 新建/编辑 Dialog、删除确认；成功后刷新列表与 analysis | 新增/编辑/删除可回显 | ⬜ |
+| J14 | 设计列表与分组 | 设计页：kind/domain 过滤；module/submodule 缩进分组 | 展示全部要素；分组正确 | ⬜ |
+| J15 | 设计详情与 CRUD UI | 右侧 Sheet 展示字段/接口/输入输出/约束/fields；新建/编辑/删除 | 增删改可回显 | ⬜ |
+| J16 | 一致性分析页 | 运行按钮、1.5s 轮询、概览/问题/映射/审计页签；复用现有组件 | 运行到 done；四个页签有数据 | ⬜ |
+| J17 | 首页解析流程 | 上传后“解析文档”→进入需求页；保留样例与来源重解析 | 上传→解析→需求页可走通 | ⬜ |
+| J18 | 构建与手工验收 | `pnpm run build`；按需求页→设计页→一致性页走查；补 README/demo | 构建通过；主流程无阻断 | ⬜ |
 
 ---
 
