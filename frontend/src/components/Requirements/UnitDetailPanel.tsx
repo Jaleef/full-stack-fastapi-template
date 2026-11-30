@@ -37,8 +37,8 @@ export function UnitDetailPanel({
 }: UnitDetailPanelProps) {
   if (!unit) {
     return (
-      <Card className="border-dashed">
-        <CardContent className="flex min-h-40 flex-col items-center justify-center gap-2 text-center">
+      <Card className="flex h-full min-h-[420px] flex-col border-dashed">
+        <CardContent className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <MousePointerClick className="size-6 text-muted-foreground" />
           <p className="text-sm font-medium">选择一个需求单元</p>
           <p className="text-xs text-muted-foreground">
@@ -54,8 +54,8 @@ export function UnitDetailPanel({
   )
 
   return (
-    <Card className="sticky top-20">
-      <CardHeader className="border-b">
+    <Card className="flex h-full min-h-[420px] flex-col overflow-hidden">
+      <CardHeader className="shrink-0 border-b">
         <CardTitle className="text-base">
           {unit.title || unit.external_id || "需求单元"}
         </CardTitle>
@@ -63,7 +63,7 @@ export function UnitDetailPanel({
           {unit.external_id || unit.unit_key} · {unit.category || "other"}
         </p>
       </CardHeader>
-      <CardContent className="max-h-[calc(100vh-16rem)] space-y-4 overflow-y-auto pt-4">
+      <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
         <section className="space-y-1.5">
           <Field label="编号" value={unit.external_id} />
           <Field label="父需求" value={unit.parent_external_id} />
@@ -118,11 +118,16 @@ export function UnitDetailPanel({
           </div>
         </section>
       </CardContent>
-      <CardFooter className="gap-2 border-t">
+      <CardFooter className="shrink-0 gap-2 border-t">
         <Button type="button" variant="outline" size="sm" onClick={onEdit}>
           编辑单元
         </Button>
-        <Button type="button" variant="destructive" size="sm" onClick={onDelete}>
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          onClick={onDelete}
+        >
           删除单元
         </Button>
       </CardFooter>

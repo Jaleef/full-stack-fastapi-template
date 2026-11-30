@@ -3,8 +3,8 @@ import { Fragment, useMemo, useState } from "react"
 
 import type { DesignElement } from "@/client/types.gen"
 import { ElementDeleteDialog } from "@/components/Design/ElementDeleteDialog"
-import { ElementFormDialog } from "@/components/Design/ElementFormDialog"
 import { ElementDetailPanel } from "@/components/Design/ElementDetailPanel"
+import { ElementFormDialog } from "@/components/Design/ElementFormDialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -147,8 +147,8 @@ export function DesignPage({ analysisId }: DesignPageProps) {
   )
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <Card className="min-w-0">
+    <div className="grid gap-4 xl:h-[calc(100vh-15rem)] xl:grid-cols-[minmax(0,1fr)_380px]">
+      <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">设计要素</CardTitle>
@@ -178,7 +178,7 @@ export function DesignPage({ analysisId }: DesignPageProps) {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="min-h-0 flex-1 space-y-3 overflow-y-auto">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-56 flex-1">
               <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />

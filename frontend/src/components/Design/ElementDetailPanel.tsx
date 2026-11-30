@@ -34,8 +34,8 @@ export function ElementDetailPanel({
 }: ElementDetailPanelProps) {
   if (!element) {
     return (
-      <Card className="border-dashed">
-        <CardContent className="flex min-h-40 flex-col items-center justify-center gap-2 text-center">
+      <Card className="flex h-full min-h-[420px] flex-col border-dashed">
+        <CardContent className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <MousePointerClick className="size-6 text-muted-foreground" />
           <p className="text-sm font-medium">选择一个设计要素</p>
           <p className="text-xs text-muted-foreground">
@@ -51,14 +51,14 @@ export function ElementDetailPanel({
     : []
 
   return (
-    <Card className="sticky top-20">
-      <CardHeader className="border-b">
+    <Card className="flex h-full min-h-[420px] flex-col overflow-hidden">
+      <CardHeader className="shrink-0 border-b">
         <CardTitle className="text-base">{element.name}</CardTitle>
         <p className="text-xs text-muted-foreground">
           {element.kind} · {element.code || element.element_key}
         </p>
       </CardHeader>
-      <CardContent className="max-h-[calc(100vh-16rem)] space-y-4 overflow-y-auto pt-4">
+      <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
         <section className="space-y-1.5">
           <Field label="编号" value={element.code} />
           <Field label="父编号" value={element.parent_code} />
@@ -129,7 +129,7 @@ export function ElementDetailPanel({
           </section>
         )}
       </CardContent>
-      <CardFooter className="gap-2 border-t">
+      <CardFooter className="shrink-0 gap-2 border-t">
         <Button type="button" variant="outline" size="sm" onClick={onEdit}>
           编辑要素
         </Button>

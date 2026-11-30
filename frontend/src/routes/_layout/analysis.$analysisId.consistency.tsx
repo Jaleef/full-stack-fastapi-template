@@ -168,49 +168,51 @@ function ConsistencyPage() {
             ))}
           </nav>
 
-          {tab === "overview" && (
-            <div className="space-y-4">
-              {findingsLoading ? (
-                <p className="text-sm text-muted-foreground">问题加载中...</p>
-              ) : (
-                <ScoreOverview analysis={analysis} findings={findings} />
-              )}
-              <DocumentCard documents={documents} />
-            </div>
-          )}
+          <div className="space-y-4 xl:h-[calc(100vh-24rem)] xl:overflow-y-auto xl:pr-1">
+            {tab === "overview" && (
+              <div className="space-y-4">
+                {findingsLoading ? (
+                  <p className="text-sm text-muted-foreground">问题加载中...</p>
+                ) : (
+                  <ScoreOverview analysis={analysis} findings={findings} />
+                )}
+                <DocumentCard documents={documents} />
+              </div>
+            )}
 
-          {tab === "findings" && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">问题清单</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FindingsTable analysisId={analysisId} />
-              </CardContent>
-            </Card>
-          )}
+            {tab === "findings" && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">问题清单</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <FindingsTable analysisId={analysisId} />
+                </CardContent>
+              </Card>
+            )}
 
-          {tab === "mappings" && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">需求—设计映射</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <MappingView analysisId={analysisId} />
-              </CardContent>
-            </Card>
-          )}
+            {tab === "mappings" && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">需求—设计映射</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <MappingView analysisId={analysisId} />
+                </CardContent>
+              </Card>
+            )}
 
-          {tab === "audit" && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">解析审计</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <AuditView analysisId={analysisId} />
-              </CardContent>
-            </Card>
-          )}
+            {tab === "audit" && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">解析审计</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <AuditView analysisId={analysisId} />
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </>
       )}
     </div>

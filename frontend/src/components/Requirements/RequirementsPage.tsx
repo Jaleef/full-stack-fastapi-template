@@ -3,8 +3,8 @@ import { useMemo, useState } from "react"
 
 import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
 import { UnitDeleteDialog } from "@/components/Requirements/UnitDeleteDialog"
-import { UnitFormDialog } from "@/components/Requirements/UnitFormDialog"
 import { UnitDetailPanel } from "@/components/Requirements/UnitDetailPanel"
+import { UnitFormDialog } from "@/components/Requirements/UnitFormDialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -115,8 +115,8 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <Card className="min-w-0">
+    <div className="grid gap-4 xl:h-[calc(100vh-15rem)] xl:grid-cols-[minmax(0,1fr)_380px]">
+      <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">需求单元</CardTitle>
@@ -146,7 +146,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="min-h-0 flex-1 space-y-3 overflow-y-auto">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-56 flex-1">
               <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -263,9 +263,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
 
       <UnitDetailPanel
         unit={selected}
-        atoms={
-          selected ? (atomsByUnit.get(selected.id ?? "") ?? []) : []
-        }
+        atoms={selected ? (atomsByUnit.get(selected.id ?? "") ?? []) : []}
         sources={
           selected
             ? sources.filter((source) => source.unit_id === selected.id)
