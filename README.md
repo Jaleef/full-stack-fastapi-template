@@ -1,111 +1,238 @@
-# 文档一致性分析（需求 ↔ 设计）
+# 需求 ↔ 设计一致性分析
 
-面向"需求规格说明 ↔ 设计说明"的文档一致性分析工具。当前处于 **骨架阶段**：目录、数据模型、函数签名已就位，函数体统一为 `...`，业务逻辑尚未实现。
+面向“需求规格说明 ↔ 设计说明”的文档一致性分析工具：上传两份 `.docx`，完成结构切块、需求单元/原子抽取、设计要素抽取、确定性规则检查、可选语义映射，并在 Web 页面中查看结论、问题、映射与审计记录，支持 Markdown/CSV 导出。
+
+> 当前进度 **71 / 73**，详见 [docs/implementation-order.md](docs/implementation-order.md)。
+> 当前多智能体语义阶段支持**受控子集**，尚未对全部单元/要素运行；规则链路与 API/前端主链路已贯通。
+
+## 功能
+
+- 上传两份 docx，按页范围与来源（表格/段落/图片）切块
+- 需求侧：需求表/条款抽取、单元、原子、来源关联
+- 设计侧：模块、子模块、数据表、约束、页面要素抽取
+- 确定性规则：编号/父级、缺字段、表题、版本、约束、术语、数据表等
+- 可选语义分析：embedding + BM25F + pgvector + LLM 裁决，生成原子—要素映射
+- Web：分析历史、进度轮询、概览、问题清单、映射三视图、审计页、导出
+- 导出：Markdown、CSV（UTF-8 BOM）
 
 ## 技术栈
 
-- 后端：FastAPI + SQLModel + PostgreSQL/pgvector + Alembic
-- 模型：外部 OpenAI 兼容服务；chat 默认 DeepSeek，embedding 走独立 `/embeddings`
-- 解析：python-docx；分词 jieba；BM25 用 rank_bm25
-- 前端：React 19 + TanStack Router/Query + shadcn/ui + Tailwind
+- 后端：FastAPI、SQLModel、PostgreSQL 15+ / pgvector、Alembic
+- 模型：OpenAI 兼容 chat 服务；独立 OpenAI 兼容 `/embeddings` 服务
+- 解析：python-docx、jieba、BM25F、pgvector、RRF
+- 前端：React 19、TanStack Router/Query、Tailwind、shadcn/ui
+- 测试：pytest；LLM/embedding 使用真实服务，不配置时跳过
 
 ## 目录
 
-```
-backend/app/
-├── main.py                  应用入口
-├── models.py                10 张数据表
-├── domain.py                枚举与数据结构
-├── crud.py                  数据库读写封装
-├── api/
-│   ├── deps.py              SessionDep
-│   ├── main.py              api_router
-│   └── routes/              analyses / findings / mappings / utils
-├── core/
-│   ├── config.py            Settings
-│   ├── db.py                engine / get_session
-│   └── dependencies.py      外部依赖检查
-└── services/
-    ├── docx_reader.py       docx 结构块读取
-    ├── parsing.py           标题、文档画像、候选切块
-    ├── llm.py               对话模型 + 向量模型客户端
-    ├── retrieval.py         BM25F + pgvector + RRF
-    ├── requirements.py      需求判定、原子化、语义合并
-    ├── design.py            设计要素判定、抽取、去重
-    ├── mapping.py           裁决、校验、反向判定、聚合
-    ├── checks.py            确定性规则
-    ├── prompts.py           提示词构建
-    ├── pipeline.py          流水线编排
-    ├── scoring.py           覆盖率与结论
-    ├── exporters.py         Markdown / CSV 导出
-    └── samples.py           内置样例
-
-frontend/src/
-├── routes/_layout/index.tsx                 工作台
-├── routes/_layout/analysis.$analysisId.tsx  结果页
-├── components/Analysis/*                    上传、确认、进度、概览、问题、映射、审计、导出
-└── hooks/useAnalysis.ts
+```text
+backend/
+  app/
+    api/routes/          analyses / findings / mappings / utils
+    core/                config / db / dependencies
+    services/            docx_reader, parsing, requirements, design,
+                         retrieval, mapping, checks, pipeline, exporters
+    models.py            数据表
+    domain.py            枚举与数据结构
+  scripts/
+    dev_run.py           无头规则检查（两份 docx → 问题摘要）
+    run_requirement_pipeline.py
+    run_design_pipeline.py
+  tests/                 单元/接口/异构夹具测试
+frontend/
+  src/routes/            工作台、分析详情
+  src/components/Analysis/
+  src/hooks/useAnalysis.ts
+docs/
+  implementation-order.md
+  demo.md
 ```
 
-## 外部依赖
+## 快速开始
 
-- 外部 PostgreSQL，需已启用 `pgvector` 扩展
-- embedding 服务（OpenAI 兼容 `/embeddings`）
-- chat 服务（默认 DeepSeek）
+### 1. 配置环境变量
 
-配置写在 `.env`；真实密钥请放 `.env.local`（已加入 `.gitignore`）。项目不包含 Docker / 部署配置，直接在本机运行即可。
+```bash
+cp .env.local.example .env.local
+```
 
-## 运行
+编辑 `.env.local`，至少填写：
 
-后端：
+```dotenv
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/consistency_analyzer
+TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/consistency_analyzer_test
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY=<your-key>
+LLM_MODEL=deepseek-flash
+EMBEDDING_BASE_URL=http://localhost:4000/v1
+EMBEDDING_MODEL=Qwen3-Embedding-0.6B
+EMBEDDING_DIM=1024
+```
+
+`.env.local` 会被加载并覆盖 `.env`，且已被 gitignore。`EMBEDDING_BASE_URL` 可以填 base URL，代码会自动补 `/embeddings`；填完整 `/embeddings` 地址也不会重复拼接。
+
+### 2. 准备数据库
+
+```bash
+createdb consistency_analyzer
+createdb consistency_analyzer_test
+psql -d consistency_analyzer -c "CREATE EXTENSION IF NOT EXISTS vector;"
+psql -d consistency_analyzer_test -c "CREATE EXTENSION IF NOT EXISTS vector;"
+```
+
+然后执行迁移：
 
 ```bash
 cd backend
 uv sync
-uv run fastapi dev
+uv run alembic upgrade head
 ```
 
-前端：
-
-```bash
-npm install
-npm run dev
-```
-
-> 需要 Node 20+ / npm 11+。
-
-## 生成前端 API 客户端
-
-后端路由变化后，按下述方式重新生成 `frontend/src/client`：
+### 3. 启动后端
 
 ```bash
 cd backend
-uv run python -c "import json, app.main; open('../frontend/openapi.json','w',encoding='utf-8').write(json.dumps(app.main.app.openapi(), ensure_ascii=False))"
-cd ../frontend
-npx openapi-ts
+uv run uvicorn app.main:app --reload --port 8010
+```
+
+- API：`http://127.0.0.1:8010/api/v1`
+- Swagger：`http://127.0.0.1:8010/docs`
+- 构建后的前端：`http://127.0.0.1:8010/`
+
+### 4. 启动前端开发服务
+
+```bash
+cd frontend
+pnpm install
+pnpm run dev
+```
+
+`frontend/.env` 默认：
+
+```dotenv
+VITE_API_URL=http://localhost:8010
+```
+
+如果后端端口不同，修改这里。
+
+> 需要 Node 20+、pnpm 10+。首次安装如遇 `@swc/core` 构建脚本提示，执行 `pnpm approve-builds @swc/core`。
+
+## 演示流程
+
+详见 [docs/demo.md](docs/demo.md)。
+
+最短路径：
+
+1. 打开 `http://localhost:5173/`；
+2. 点击“使用内置样例”；
+3. 确认解析统计，点击“开始分析”；
+4. 等待进度 100%；
+5. 查看概览、问题清单、映射、审计；
+6. 导出 Markdown / CSV。
+
+也可以只用 curl：
+
+```bash
+curl -X POST http://127.0.0.1:8010/api/v1/analyses/sample
+curl -X POST http://127.0.0.1:8010/api/v1/analyses/{id}/run
+curl http://127.0.0.1:8010/api/v1/analyses/{id}
+curl "http://127.0.0.1:8010/api/v1/analyses/{id}/export?format=csv" -o findings.csv
 ```
 
 ## 测试
 
-测试使用独立数据库（`TEST_DATABASE_URL`），首次运行会自动安装 pgvector、执行迁移，每个用例结束后清空业务表。
-
-涉及 LLM / embedding 的测试使用真实客户端（`real_llm` / `real_embedder`）；未配置密钥或地址时 skip，不使用假客户端。
+测试使用独立数据库，首次运行会自动执行迁移；每个用例后清空业务表。
 
 ```bash
 cd backend
 uv run pytest -q
+uv run ruff check app tests scripts
 ```
 
-`conftest.py` 会拒绝 `TEST_DATABASE_URL` 与 `DATABASE_URL` 相同的配置，避免测试清空业务库。
+当前基线：
 
-## 当前状态
+```text
+179 passed
+```
 
-- 骨架可导入（`import app.main`）、可构建（`npm run build`）、`ruff` 通过
-- 尚未实现：初始迁移、文档解析、提示词、检索、判定、API 逻辑、前端界面
-- `pytest` 已就位但暂无测试用例，按实现顺序表逐步补齐
+LLM/embedding 测试使用真实客户端：
+
+- `real_llm`：`LLM_API_KEY` 未配置时 skip；
+- `real_embedder`：`EMBEDDING_BASE_URL` 未配置时 skip；
+- `tests/services/test_embeddings.py` 直接请求真实 `/embeddings`，不再使用 fake client。
+
+## 前端构建
+
+```bash
+cd frontend
+pnpm run build
+```
+
+构建产物写入 `backend/app/frontend/`，由 FastAPI 在 `/` 挂载；构建后无需单独启动 Vite。
+
+## 常用 API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/v1/analyses` | 上传两份 docx |
+| POST | `/api/v1/analyses/sample` | 使用内置样例 |
+| POST | `/api/v1/analyses/{id}/run` | 后台运行 |
+| GET | `/api/v1/analyses/{id}` | 进度与统计 |
+| PATCH | `/api/v1/analyses/{id}/config` | 改来源/页范围/语义开关并重解析 |
+| GET | `/api/v1/analyses/{id}/units` | 需求单元 |
+| GET | `/api/v1/analyses/{id}/atoms` | 原子需求 |
+| GET | `/api/v1/analyses/{id}/elements` | 设计要素 |
+| GET | `/api/v1/analyses/{id}/mappings` | 映射 |
+| GET | `/api/v1/analyses/{id}/findings` | 问题 |
+| PATCH | `/api/v1/findings/{id}` | 复核问题 |
+| PATCH | `/api/v1/mappings/{id}` | 复核映射 |
+| GET | `/api/v1/analyses/{id}/export?format=md\|csv` | 导出 |
+
+### 可选语义分析
+
+默认关闭。对样例开启受控语义阶段：
+
+```bash
+curl -X PATCH http://127.0.0.1:8010/api/v1/analyses/{id}/config \
+  -H "Content-Type: application/json" \
+  -d '{"semantic":true,"semantic_units":3}'
+curl -X POST http://127.0.0.1:8010/api/v1/analyses/{id}/run
+```
+
+语义阶段会：
+
+- 取前 N 个需求单元生成原子；
+- 对设计要素与原子做真实 embedding；
+- 用 BM25F + pgvector + RRF 召回候选；
+- 调用真实 LLM 裁决；
+- 保存 mapping 与语义 findings。
+
+当前限制：只对前 20 个设计要素做向量化、前 3–20 个单元做语义分析；完整全量语义运行尚未接入。
+
+## 无头检查
+
+```bash
+cd backend
+uv run python scripts/dev_run.py
+```
+
+读取 `.env`/`.env.local` 的页范围，解析两份样例并输出规则问题摘要到：
+
+```text
+backend/artifacts/dev_run_findings.json
+```
+
+## 已知限制
+
+- 语义流水线是受控子集，不是全量；
+- 默认不启用原子合并（`ENABLE_ATOM_MERGE=false`）；
+- 没有认证/多租户；
+- 没有 Docker/部署清单；
+- 前端可视化走查需手工完成（H9 已做 API + 静态资源冒烟）。
 
 ## 下一步
 
-实现顺序与当前进度见 [docs/implementation-order.md](docs/implementation-order.md)。
+按 [docs/implementation-order.md](docs/implementation-order.md) 继续：
 
-当前进行到 **I3（文档与脚本）**，I2 已完成异构夹具。
+- **I4**：全量验证
+- **I5**：演示走查
