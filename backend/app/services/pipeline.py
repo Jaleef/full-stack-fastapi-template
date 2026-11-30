@@ -961,6 +961,8 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "elements": len(elements),
             "findings": len(findings_by_code_source),
             "atoms": len(atoms),
+            "structure_parsed": True,
+            "dirty": False,
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
             "semantic": semantic_stats,

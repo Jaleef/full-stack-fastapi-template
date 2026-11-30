@@ -17,6 +17,7 @@ from app.models import (
     AtomSource,
     RequirementUnit,
 )
+from app.services.entities import mark_structure_dirty
 
 router = APIRouter(prefix="/analyses", tags=["units"])
 
@@ -151,6 +152,7 @@ def create_unit(
 
     _create_fallback_atom(session, analysis_id, unit)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     session.refresh(unit)
     return unit
 
@@ -191,6 +193,7 @@ def update_unit(
     _sync_fallback_atom(session, unit)
     session.add(unit)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     session.refresh(unit)
     return unit
 
@@ -223,4 +226,5 @@ def delete_unit(
 
     session.delete(unit)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     return {"deleted": str(unit_id)}

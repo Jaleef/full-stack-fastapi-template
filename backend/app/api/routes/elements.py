@@ -11,6 +11,7 @@ from sqlmodel import select
 from app.api.deps import SessionDep
 from app.api.schemas import ElementCreate, ElementUpdate
 from app.models import Analysis, AtomMapping, DesignElement
+from app.services.entities import mark_structure_dirty
 
 router = APIRouter(prefix="/analyses", tags=["elements"])
 
@@ -93,6 +94,7 @@ def create_element(
     )
     session.add(element)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     session.refresh(element)
     return element
 
@@ -131,6 +133,7 @@ def update_element(
 
     session.add(element)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     session.refresh(element)
     return element
 
@@ -148,4 +151,5 @@ def delete_element(
     )
     session.delete(element)
     session.commit()
+    mark_structure_dirty(session, analysis_id)
     return {"deleted": str(element_id)}
