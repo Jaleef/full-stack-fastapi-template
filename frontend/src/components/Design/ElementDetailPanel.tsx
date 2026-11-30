@@ -12,6 +12,7 @@ import {
 
 interface ElementDetailPanelProps {
   element: DesignElement | null
+  number?: string
   onEdit: () => void
   onDelete: () => void
 }
@@ -29,6 +30,7 @@ function Field({ label, value }: { label: string; value?: string | null }) {
 
 export function ElementDetailPanel({
   element,
+  number,
   onEdit,
   onDelete,
 }: ElementDetailPanelProps) {
@@ -63,12 +65,12 @@ export function ElementDetailPanel({
       <CardHeader className="shrink-0 border-b">
         <CardTitle className="text-base">{element.name}</CardTitle>
         <p className="text-xs text-muted-foreground">
-          {element.kind} · {element.code || element.element_key}
+          {number || "-"} · {element.kind}
         </p>
       </CardHeader>
       <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
         <section className="space-y-1.5">
-          <Field label="编号" value={element.code} />
+          <Field label="编号" value={number} />
           <Field label="父编号" value={element.parent_code} />
           <Field label="层级" value={element.level} />
           <Field label="域" value={element.domain} />

@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Search } from "lucide-react"
+import { Plus, RefreshCw, Search, Square } from "lucide-react"
 import { Fragment, useMemo, useState } from "react"
 
 import type { DesignElement } from "@/client/types.gen"
@@ -8,8 +8,14 @@ import { ElementFormDialog } from "@/components/Design/ElementFormDialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { useAnalysis, useElements, useParseAnalysis } from "@/hooks/useAnalysis"
+import {
+  useAnalysis,
+  useCancelAnalysis,
+  useElements,
+  useParseAnalysis,
+} from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
+import { designElementNumber } from "@/lib/units"
 
 interface DesignPageProps {
   analysisId: string
@@ -33,6 +39,7 @@ export function DesignPage({ analysisId }: DesignPageProps) {
     analysis?.status === "running" ? 1500 : false,
   )
   const parseMutation = useParseAnalysis()
+  const cancelMutation = useCancelAnalysis()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
   const [query, setQuery] = useState("")
@@ -42,6 +49,17 @@ export function DesignPage({ analysisId }: DesignPageProps) {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<DesignElement | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
+
+  const numberById = useMemo(
+    () =>
+      new Map(
+        (elements as DesignElement[]).map((element, index) => [
+          element.id ?? element.element_key,
+          designElementNumber(index),
+        ]),
+      ),
+    [elements],
+  )
 
   const kinds = useMemo(
     () =>
@@ -113,7 +131,13 @@ export function DesignPage({ analysisId }: DesignPageProps) {
       return
     }
     parseMutation.mutate(analysisId, {
-      onSuccess: () => showSuccessToast("结构解析完成"),
+      onSuccess: (parsed) => {
+        if (parsed.status === "cancelled") {
+          showSuccessToast("解析已停止")
+          return
+        }
+        showSuccessToast("结构解析完成")
+      },
       onError: (error) =>
         showErrorToast(error instanceof Error ? error.message : "解析失败"),
     })
@@ -124,13 +148,21 @@ export function DesignPage({ analysisId }: DesignPageProps) {
     setFormOpen(true)
   }
 
+  const cancel = () => {
+    cancelMutation.mutate(analysisId, {
+      onSuccess: () => showSuccessToast("已请求停止解析"),
+      onError: (error) =>
+        showErrorToast(error instanceof Error ? error.message : "停止失败"),
+    })
+  }
+
   const row = (element: DesignElement, indent = false) => (
     <tr
       key={element.id ?? element.element_key}
       className="border-t hover:bg-muted/30"
     >
       <td className="w-28 whitespace-nowrap px-3 py-2 align-top text-xs text-muted-foreground">
-        {element.code || "-"}
+        {numberById.get(element.id ?? element.element_key) ?? "-"}
       </td>
       <td className={`px-3 py-2 align-top ${indent ? "pl-7" : ""}`}>
         <button
@@ -168,22 +200,39 @@ export function DesignPage({ analysisId }: DesignPageProps) {
             </p>
           </div>
           <div className="flex gap-2">
+            {analysis?.status === "running" && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={cancel}
+                disabled={cancelMutation.isPending}
+              >
+                <Square className="size-4" />
+                {cancelMutation.isPending ? "停止中..." : "停止解析"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
               onClick={parse}
-              disabled={parseMutation.isPending}
+              disabled={
+                parseMutation.isPending || analysis?.status === "running"
+              }
             >
               <RefreshCw
                 className={`size-4 ${
-                  parseMutation.isPending ? "animate-spin" : ""
+                  parseMutation.isPending || analysis?.status === "running"
+                    ? "animate-spin"
+                    : ""
                 }`}
               />
-              {parseMutation.isPending
+              {analysis?.status === "running"
                 ? "解析中..."
-                : structureParsed
-                  ? "重新解析"
-                  : "解析文档"}
+                : parseMutation.isPending
+                  ? "解析中..."
+                  : structureParsed
+                    ? "重新解析"
+                    : "解析文档"}
             </Button>
             <Button type="button" onClick={openCreate}>
               <Plus className="size-4" />
@@ -308,6 +357,11 @@ export function DesignPage({ analysisId }: DesignPageProps) {
 
       <ElementDetailPanel
         element={selected}
+        number={
+          selected
+            ? numberById.get(selected.id ?? selected.element_key)
+            : undefined
+        }
         onEdit={() => {
           if (!selected) return
           setEditing(selected)

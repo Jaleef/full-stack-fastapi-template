@@ -170,6 +170,22 @@ export function useParseAnalysis() {
   })
 }
 
+/** 停止当前解析。 */
+export function useCancelAnalysis() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (analysisId: string) =>
+      (
+        await client.post<Analysis>({
+          url: `/api/v1/analyses/${analysisId}/cancel`,
+        })
+      ).data as Analysis,
+    onSuccess: (data) => {
+      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+    },
+  })
+}
+
 /** 新建需求单元。 */
 export function useCreateUnit() {
   const queryClient = useQueryClient()

@@ -4,9 +4,50 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app.core.config import settings
+from app.models import Analysis
+from app.services.pipeline import AnalysisCancelled, _check_cancelled
+
+
+def test_cancel_running_parse_marks_request(
+    client: TestClient,
+    session,
+) -> None:
+    """运行中的解析可以请求停止，状态保持 running 等待协作退出。"""
+    analysis = Analysis(title="取消测试", status="running", stats={})
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    response = client.post(f"/api/v1/analyses/{analysis.id}/cancel")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "cancelled"
+    assert body["stage"] == "cancelled"
+    assert body["stats"]["cancel_requested"] is True
+
+
+def test_cancel_flag_visible_to_parse_session(session) -> None:
+    """取消标志由另一个请求写入后，解析会话必须能看到。"""
+    analysis = Analysis(title="取消可见性", status="running", stats={})
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    session.exec(
+        update(Analysis)
+        .where(Analysis.id == analysis.id)
+        .values(stats={"cancel_requested": True})
+    )
+    session.commit()
+
+    with pytest.raises(AnalysisCancelled):
+        _check_cancelled(session, analysis.id)
 
 
 def test_parse_creates_units_and_elements_without_findings(

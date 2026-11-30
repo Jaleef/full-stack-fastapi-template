@@ -93,7 +93,13 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
       return
     }
     parseMutation.mutate(analysisId, {
-      onSuccess: () => showSuccessToast("结构解析完成"),
+      onSuccess: (parsed) => {
+        if (parsed.status === "cancelled") {
+          showSuccessToast("解析已停止")
+          return
+        }
+        showSuccessToast("结构解析完成")
+      },
       onError: (error) =>
         showErrorToast(error instanceof Error ? error.message : "解析失败"),
     })

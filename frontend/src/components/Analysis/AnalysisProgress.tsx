@@ -19,6 +19,8 @@ const STAGE_LABELS: Record<string, string> = {
   rules: "执行确定性规则",
   aggregate: "汇总统计",
   reparsed: "已重解析",
+  cancelling: "正在停止",
+  cancelled: "已取消",
   done: "完成",
   failed: "失败",
 }
@@ -28,6 +30,7 @@ const STATUS_CLASSES: Record<string, string> = {
   running: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
   done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   failed: "bg-destructive/15 text-destructive",
+  cancelled: "bg-muted text-muted-foreground",
 }
 
 export function AnalysisProgress({ analysis }: AnalysisProgressProps) {
@@ -76,9 +79,11 @@ export function AnalysisProgress({ analysis }: AnalysisProgressProps) {
         </div>
 
         {analysis.error && (
-          <Alert variant="destructive">
+          <Alert variant={status === "cancelled" ? "default" : "destructive"}>
             <AlertTriangle className="size-4" />
-            <AlertTitle>运行失败</AlertTitle>
+            <AlertTitle>
+              {status === "cancelled" ? "解析已取消" : "运行失败"}
+            </AlertTitle>
             <AlertDescription>{analysis.error}</AlertDescription>
           </Alert>
         )}

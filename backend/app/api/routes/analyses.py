@@ -6,6 +6,7 @@ import hashlib
 import re
 import uuid
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -417,6 +418,31 @@ def parse_analysis(
         return parse_structure(session, analysis_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{analysis_id}/cancel", response_model=Analysis)
+def cancel_analysis(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> Analysis:
+    """请求停止正在执行的解析。"""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    if analysis.status != "running":
+        return analysis
+
+    stats = dict(analysis.stats or {})
+    stats["cancel_requested"] = True
+    analysis.stats = stats
+    analysis.status = "cancelled"
+    analysis.stage = "cancelled"
+    analysis.error = "用户已停止解析"
+    analysis.finished_at = datetime.now(UTC)
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+    return analysis
 
 
 @router.post("/{analysis_id}/run", response_model=Analysis)

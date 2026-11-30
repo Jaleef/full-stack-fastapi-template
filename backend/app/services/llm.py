@@ -112,7 +112,12 @@ class LLMClient:
             return dict(self._usage)
 
 
-def build_client(settings: Settings) -> LLMClient:
+def build_client(
+    settings: Settings,
+    *,
+    timeout: int | None = None,
+    max_retries: int = 3,
+) -> LLMClient:
     """根据配置创建对话模型客户端。"""
     if not settings.LLM_API_KEY:
         raise LLMError("LLM_API_KEY 未配置")
@@ -120,7 +125,8 @@ def build_client(settings: Settings) -> LLMClient:
         base_url=settings.LLM_BASE_URL,
         api_key=settings.LLM_API_KEY,
         model=settings.LLM_MODEL,
-        timeout=settings.LLM_TIMEOUT,
+        timeout=settings.LLM_TIMEOUT if timeout is None else timeout,
+        max_retries=max_retries,
     )
 
 

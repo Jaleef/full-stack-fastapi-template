@@ -15,6 +15,10 @@ export function requirementCategoryLabel(category?: string | null): string {
   return REQUIREMENT_CATEGORY_LABELS[category] ?? category
 }
 
+export function designElementNumber(index: number): string {
+  return `DES-${String(index + 1).padStart(3, "0")}`
+}
+
 /**
  * 需求单元展示编号。
  *

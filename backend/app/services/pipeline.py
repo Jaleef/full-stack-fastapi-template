@@ -234,6 +234,27 @@ def _read_headings(pairs) -> list[Heading]:
 DESIGN_BATCH_SIZE = 20
 
 
+class AnalysisCancelled(Exception):
+    """用户请求停止当前解析。"""
+
+
+def _check_cancelled(
+    session: Session,
+    analysis_id: uuid.UUID,
+    run_id: str | None = None,
+) -> None:
+    # 取消请求来自另一个请求/会话，必须绕过当前 Session 的 identity map
+    session.expire_all()
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        return
+    stats = analysis.stats or {}
+    if run_id is not None and stats.get("parse_run_id") != run_id:
+        raise AnalysisCancelled
+    if stats.get("cancel_requested"):
+        raise AnalysisCancelled
+
+
 def _iter_elements(
     pairs,
     analysis_id: uuid.UUID,
@@ -790,6 +811,7 @@ def _atomize_units(
     start_order: int,
     client,
     embedder,
+    run_id: str | None = None,
 ) -> int:
     """逐单元调用 LLM 拆原子并分类，批量生成 embedding 后落库。"""
     atoms: list[AtomicRequirement] = []
@@ -853,6 +875,9 @@ def _atomize_units(
             # 向量服务暂时不可用时仍保留原子，后续可重跑向量化
             pass
 
+    if run_id is not None and units:
+        _check_cancelled(session, units[0].analysis_id, run_id)
+
     session.add_all(atoms)
     session.flush()
     session.add_all(sources)
@@ -871,10 +896,17 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
     analysis.stage = "parsing"
     analysis.error = None
     analysis.finished_at = None
+    stats = dict(analysis.stats or {})
+    stats.pop("cancel_requested", None)
+    stats["cancelled"] = False
+    run_id = uuid.uuid4().hex
+    stats["parse_run_id"] = run_id
+    analysis.stats = stats
     session.add(analysis)
     session.commit()
 
     try:
+        _check_cancelled(session, analysis_id, run_id)
         _update(session, analysis, 5, "clear")
         _clear_results(session, analysis_id)
 
@@ -884,6 +916,15 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
         _update(session, analysis, 45, "units")
         units = _read_units(requirement_blocks, analysis_id)
         client = build_client(settings) if settings.llm_enabled else None
+        design_client = (
+            build_client(
+                settings,
+                timeout=min(settings.LLM_TIMEOUT, 30),
+                max_retries=0,
+            )
+            if settings.llm_enabled
+            else None
+        )
         embedder = (
             build_embedding_client(settings)
             if settings.embedding_enabled
@@ -893,6 +934,7 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
         if units:
             batch_size = max(1, settings.EXTRACT_BATCH_SIZE * 2)
             for offset in range(0, len(units), batch_size):
+                _check_cancelled(session, analysis_id, run_id)
                 batch = units[offset : offset + batch_size]
                 session.add_all(batch)
                 session.commit()
@@ -902,20 +944,34 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
                     atom_count,
                     client,
                     embedder,
+                    run_id,
                 )
                 progress = 45 + int(30 * min(offset + len(batch), len(units)) / len(units))
                 _update(session, analysis, progress, "atoms")
 
         _update(session, analysis, 80, "design")
-        design_batches = max(
+        table_pairs = [
+            pair for pair in design_blocks if pair[0].kind == BlockKind.TABLE
+        ]
+        text_pairs = [
+            pair for pair in design_blocks if pair[0].kind != BlockKind.TABLE
+        ]
+        table_batches = max(
             1,
-            (len(design_blocks) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
+            (len(table_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
+        )
+        text_batches = max(
+            1,
+            (len(text_pairs) + DESIGN_BATCH_SIZE - 1) // DESIGN_BATCH_SIZE,
         )
         element_count = 0
+
+        # 先写表格，保证即使正文 LLM 很慢，表格要素也能立即出现在页面上
         for batch_index, batch in enumerate(
-            _iter_elements(design_blocks, analysis_id, client),
+            _iter_elements(table_pairs, analysis_id, client=None),
             start=1,
         ):
+            _check_cancelled(session, analysis_id, run_id)
             if batch:
                 session.add_all(batch)
                 session.commit()
@@ -924,13 +980,30 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
                     **(analysis.stats or {}),
                     "elements": element_count,
                 }
-            progress = 80 + int(
-                15 * min(batch_index, design_batches) / design_batches
+            progress = 80 + int(5 * min(batch_index, table_batches) / table_batches)
+            _update(session, analysis, progress, "design")
+
+        for batch_index, batch in enumerate(
+            _iter_elements(text_pairs, analysis_id, design_client),
+            start=1,
+        ):
+            _check_cancelled(session, analysis_id, run_id)
+            if batch:
+                session.add_all(batch)
+                session.commit()
+                element_count += len(batch)
+                analysis.stats = {
+                    **(analysis.stats or {}),
+                    "elements": element_count,
+                }
+            progress = 85 + int(
+                10 * min(batch_index, text_batches) / text_batches
             )
             _update(session, analysis, progress, "design")
 
         elements = element_count
 
+        _check_cancelled(session, analysis_id, run_id)
         _update(session, analysis, 95, "audit")
         decisions = _build_decisions(
             analysis_id,
@@ -958,6 +1031,26 @@ def parse_structure(session: Session, analysis_id: uuid.UUID) -> Analysis:
         session.commit()
         session.refresh(analysis)
         return analysis
+    except AnalysisCancelled:
+        session.rollback()
+        analysis = session.get(Analysis, analysis_id)
+        if analysis is not None:
+            stats = dict(analysis.stats or {})
+            if stats.get("parse_run_id") not in (None, run_id):
+                return analysis
+            stats["cancelled"] = True
+            stats["cancel_requested"] = False
+            stats["structure_parsed"] = False
+            analysis.stats = stats
+            analysis.status = "cancelled"
+            analysis.stage = "cancelled"
+            analysis.error = "用户已停止解析"
+            analysis.finished_at = datetime.now(UTC)
+            session.add(analysis)
+            session.commit()
+            session.refresh(analysis)
+            return analysis
+        raise
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         analysis = session.get(Analysis, analysis_id)
