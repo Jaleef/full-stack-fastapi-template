@@ -144,7 +144,12 @@ class EmbeddingClient:
         self.model = model
         self._dim = dim
         self._batch_size = batch_size
-        self._base_url = base_url
+        normalized = base_url.rstrip("/")
+        self._base_url = (
+            normalized
+            if normalized.endswith("/embeddings")
+            else f"{normalized}/embeddings"
+        )
         self._api_key = api_key
         self._timeout = timeout
 

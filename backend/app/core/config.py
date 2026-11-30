@@ -70,5 +70,15 @@ class Settings(BaseSettings):
         """是否已配置向量化服务。"""
         return bool(self.EMBEDDING_BASE_URL)
 
+    @property
+    def embedding_url(self) -> str:
+        """返回完整的 embeddings 端点，兼容 base URL 与完整 URL。"""
+        url = self.EMBEDDING_BASE_URL.rstrip("/")
+        if not url:
+            return ""
+        if url.endswith("/embeddings"):
+            return url
+        return f"{url}/embeddings"
+
 
 settings = Settings()  # type: ignore[call-arg]
