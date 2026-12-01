@@ -410,7 +410,10 @@ export function useParseDecisions(
 }
 
 /** 获取原子到需求单元的来源关系。 */
-export function useAtomSources(analysisId: string) {
+export function useAtomSources(
+  analysisId: string,
+  refetchInterval: number | false = false,
+) {
   return useQuery({
     queryKey: ["atom-sources", analysisId],
     queryFn: async () => {
@@ -420,6 +423,7 @@ export function useAtomSources(analysisId: string) {
       return response.data ?? []
     },
     enabled: Boolean(analysisId),
+    refetchInterval,
   })
 }
 

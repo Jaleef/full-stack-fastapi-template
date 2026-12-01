@@ -1,5 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { Plus, RefreshCw, Search } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
 import { UnitDeleteDialog } from "@/components/Requirements/UnitDeleteDialog"
@@ -29,7 +30,25 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const { data: sources = [] } = useAtomSources(analysisId)
   const { data: analysis } = useAnalysis(analysisId)
   const parseMutation = useParseRequirements()
+  const queryClient = useQueryClient()
   const { showErrorToast, showSuccessToast } = useCustomToast()
+
+  useEffect(() => {
+    if (analysis?.status !== "running") return
+    const timer = window.setInterval(() => {
+      for (const key of [
+        "analysis",
+        "units",
+        "atoms",
+        "atom-sources",
+      ]) {
+        queryClient.invalidateQueries({
+          queryKey: [key, analysisId],
+        })
+      }
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [analysis?.status, analysisId, queryClient])
 
   const [query, setQuery] = useState("")
   const [domain, setDomain] = useState("all")
