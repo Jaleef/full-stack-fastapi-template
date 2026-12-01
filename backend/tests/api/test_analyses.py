@@ -79,11 +79,28 @@ def test_upload_rejects_non_docx(client: TestClient, tmp_path) -> None:
     assert response.status_code == 400
 
 
+def test_run_requires_parsed_structure(client: TestClient, tmp_path) -> None:
+    """未解析结构时运行应拒绝，而不是自动重新解析。"""
+    settings.DATA_DIR = tmp_path
+    created = client.post("/api/v1/analyses/sample").json()
+    analysis_id = created["id"]
+
+    response = client.post(f"/api/v1/analyses/{analysis_id}/run")
+
+    assert response.status_code == 409
+    assert "解析" in response.json()["detail"]
+    current = client.get(f"/api/v1/analyses/{analysis_id}").json()
+    assert current["status"] == "parsed"
+
+
 def test_run_pipeline_reaches_done(client: TestClient, tmp_path) -> None:
     """运行接口应在后台推进到 done。"""
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]
+
+    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
+    assert parsed.status_code == 200
 
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200

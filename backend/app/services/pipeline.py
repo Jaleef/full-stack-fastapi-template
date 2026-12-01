@@ -1232,11 +1232,55 @@ def parse_structure(
         raise
 
 
+def validate_run_ready(
+    session: Session,
+    analysis_id: uuid.UUID,
+) -> tuple[list[uuid.UUID], list[uuid.UUID], list[uuid.UUID]]:
+    """运行一致性前确认结构数据齐全，不自动补解析。"""
+    unit_ids = list(
+        session.exec(
+            select(RequirementUnit.id)
+            .where(RequirementUnit.analysis_id == analysis_id)
+            .order_by(RequirementUnit.order_index)
+        ).all()
+    )
+    if not unit_ids:
+        raise ValueError("需求单元为空，请先在需求页解析")
+    atom_ids = list(
+        session.exec(
+            select(AtomicRequirement.id)
+            .where(AtomicRequirement.analysis_id == analysis_id)
+            .order_by(AtomicRequirement.order_index)
+        ).all()
+    )
+    if not atom_ids:
+        raise ValueError("需求原子为空，请重新解析需求")
+    element_ids = list(
+        session.exec(
+            select(DesignElement.id)
+            .where(DesignElement.analysis_id == analysis_id)
+            .order_by(DesignElement.order_index)
+        ).all()
+    )
+    if not element_ids:
+        raise ValueError("设计要素为空，请先在设计页解析")
+    return unit_ids, atom_ids, element_ids
+
+
 def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     """同步执行规则流水线，期间持续写进度。"""
     analysis = session.get(Analysis, analysis_id)
     if analysis is None:
         raise ValueError("分析不存在")
+    unit_ids, atom_ids, element_ids = validate_run_ready(
+        session,
+        analysis_id,
+    )
+    snapshot = {
+        "unit_ids": [str(value) for value in unit_ids],
+        "atom_ids": [str(value) for value in atom_ids],
+        "element_ids": [str(value) for value in element_ids],
+    }
 
     analysis.status = "running"
     analysis.progress = 0
@@ -1248,38 +1292,12 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
 
     try:
         _update(session, analysis, 5, "clear")
-        existing_units = list(
-            session.exec(
-                select(RequirementUnit).where(
-                    RequirementUnit.analysis_id == analysis_id
-                )
-            ).all()
-        )
-        existing_elements = list(
-            session.exec(
-                select(DesignElement).where(
-                    DesignElement.analysis_id == analysis_id
-                )
-            ).all()
-        )
-
-        if not existing_units and not existing_elements:
-            parse_structure(session, analysis_id)
-            analysis = session.get(Analysis, analysis_id)
-            if analysis is None:
-                raise ValueError("分析不存在")
-            analysis.status = "running"
-            analysis.progress = 5
-            analysis.stage = "clear"
-            session.add(analysis)
-            session.commit()
-
         _clear_consistency_results(session, analysis_id)
 
         _update(session, analysis, 15, "parse")
         requirement_blocks, design_blocks = _load_blocks(session, analysis)
 
-        _update(session, analysis, 35, "units")
+        _update(session, analysis, 35, "load_units")
         units = list(
             session.exec(
                 select(RequirementUnit)
@@ -1287,9 +1305,8 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
                 .order_by(RequirementUnit.order_index)
             ).all()
         )
-        _create_fallback_atoms(session, analysis_id, units)
 
-        _update(session, analysis, 55, "design")
+        _update(session, analysis, 55, "load_design")
         elements = list(
             session.exec(
                 select(DesignElement)
@@ -1363,6 +1380,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
             "semantic": semantic_stats,
+            "run_snapshot": snapshot,
         }
         if analysis.previous_id:
             analysis.diff = compute_diff(
@@ -1393,4 +1411,11 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
 def run_pipeline_task(analysis_id: uuid.UUID, bind=None) -> None:
     """BackgroundTasks 入口：使用独立数据库会话。"""
     with Session(bind or engine) as session:
+        run_pipeline(session, analysis_id)
+
+
+def rerun_pipeline_task(analysis_id: uuid.UUID, bind=None) -> None:
+    """复检入口：先解析新分析，再运行一致性。"""
+    with Session(bind or engine) as session:
+        parse_structure(session, analysis_id)
         run_pipeline(session, analysis_id)

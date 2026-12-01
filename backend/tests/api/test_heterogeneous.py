@@ -158,6 +158,8 @@ def _run_workflow(
         },
     )
     assert configured.status_code == 200
+    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
+    assert parsed.status_code == 200
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200
 

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { FileText, Play, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
@@ -127,6 +127,9 @@ function MappingSummary({ analysisId }: { analysisId: string }) {
 function ConsistencyPage() {
   const { analysisId } = Route.useParams()
   const { data: analysis } = useAnalysisPolling(analysisId)
+  const { data: units = [] } = useUnits(analysisId)
+  const { data: atoms = [] } = useAtoms(analysisId)
+  const { data: elements = [] } = useElements(analysisId)
   const startMutation = useStartAnalysis()
   const { showErrorToast } = useCustomToast()
   const [tab, setTab] = useState<ResultTab>("overview")
@@ -136,7 +139,9 @@ function ConsistencyPage() {
   const status = analysis.status ?? "parsed"
   const dirty = Boolean(analysis.stats?.dirty)
   const documents = documentStats(analysis)
-  const canStart = status !== "running"
+  const canStart = status !== "running" && units.length > 0 && atoms.length > 0 && elements.length > 0
+  const missingRequirements = units.length === 0 || atoms.length === 0
+  const missingDesign = elements.length === 0
   const startLabel =
     status === "done"
       ? "重新生成映射"
@@ -159,7 +164,42 @@ function ConsistencyPage() {
         <Alert>
           <AlertTitle>结果已过期</AlertTitle>
           <AlertDescription>
-            需求或设计已修改，当前问题与映射可能不再对应当前文档。请重新运行一致性分析。
+            需求或设计已修改，当前映射可能不再对应当前文档。请重新运行一致性分析。
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {(missingRequirements || missingDesign) && (
+        <Alert>
+          <AlertTitle>请先完成结构解析</AlertTitle>
+          <AlertDescription className="space-y-1">
+            {missingRequirements && (
+              <p>
+                需求单元或原子为空，请先到
+                <Link
+                  to="/analysis/$analysisId/requirements"
+                  params={{ analysisId }}
+                  className="mx-1 underline"
+                >
+                  需求单元
+                </Link>
+                页面解析。
+              </p>
+            )}
+            {missingDesign && (
+              <p>
+                设计要素为空，请先到
+                <Link
+                  to="/analysis/$analysisId/design"
+                  params={{ analysisId }}
+                  className="mx-1 underline"
+                >
+                  设计要素
+                </Link>
+                页面解析。
+              </p>
+            )}
+            <p>一致性分析只使用已解析的数据，不会自动重新解析。</p>
           </AlertDescription>
         </Alert>
       )}

@@ -49,6 +49,15 @@ def test_run_preserves_manual_unit_and_element_edits(
     assert element.status_code == 200
     element_id = element.json()["id"]
 
+    before_units = client.get(
+        f"/api/v1/analyses/{analysis_id}/units?limit=1000"
+    ).json()
+    before_elements = client.get(
+        f"/api/v1/analyses/{analysis_id}/elements?limit=1000"
+    ).json()
+    before_unit_ids = {item["id"] for item in before_units}
+    before_element_ids = {item["id"] for item in before_elements}
+
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200
     status = started.json()
@@ -73,3 +82,5 @@ def test_run_preserves_manual_unit_and_element_edits(
         f"/api/v1/analyses/{analysis_id}/elements?limit=1000"
     ).json()
     assert any(item["id"] == element_id for item in elements_after)
+    assert {item["id"] for item in units_after} == before_unit_ids
+    assert {item["id"] for item in elements_after} == before_element_ids

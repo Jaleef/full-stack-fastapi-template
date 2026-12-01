@@ -17,6 +17,9 @@ def test_full_analysis_workflow(client: TestClient, tmp_path) -> None:
     assert created.status_code == 200
     analysis_id = created.json()["id"]
 
+    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
+    assert parsed.status_code == 200
+
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200
 

@@ -562,6 +562,27 @@ def extract_table_element(
     section_title: str | None = None,
 ) -> DesignElement:
     """表格只取模块名称、功能描述、接口、输入、输出。"""
+    rows = block.table or []
+    header = " ".join(_norm(cell) for cell in (rows[0] if rows else []))
+    header_lower = header.lower()
+    if (
+        "字段名称" in header
+        or "字段类型" in header
+        or "fieldname" in header_lower
+        or "fieldtype" in header_lower
+        or ("key" in header_lower and "index" in header_lower)
+    ):
+        kind = DesignKind.DATA_TABLE
+    elif any(
+        key in header for key in ("约束", "开发环境", "限制", "技术选型")
+    ) or any(
+        key in header_lower
+        for key in ("constraint", "environment", "limitation")
+    ):
+        kind = DesignKind.CONSTRAINT
+    else:
+        kind = DesignKind.MODULE
+
     aliases = {
         "name": ("模块名称", "功能名称", "模块名", "名称", "Name"),
         "description": ("功能描述", "模块描述", "描述", "功能说明", "Description"),
@@ -591,7 +612,7 @@ def extract_table_element(
     return DesignElement(
         analysis_id=analysis_id,
         element_key=f"table:{block.index}",
-        kind=DesignKind.MODULE.value,
+        kind=kind.value,
         name=name,
         section_no=section_no,
         section_title=section_title,

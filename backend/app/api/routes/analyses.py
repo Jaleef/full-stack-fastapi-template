@@ -36,7 +36,12 @@ from app.models import (
 )
 from app.services.docx_reader import iter_blocks
 from app.services.exporters import render_csv, render_markdown, safe_filename
-from app.services.pipeline import parse_structure, run_pipeline_task
+from app.services.pipeline import (
+    parse_structure,
+    rerun_pipeline_task,
+    run_pipeline_task,
+    validate_run_ready,
+)
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -492,6 +497,11 @@ def start_analysis(
     if analysis.status == "running":
         return analysis
 
+    try:
+        validate_run_ready(session, analysis_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     analysis.status = "running"
     analysis.progress = 0
     analysis.stage = "queued"
@@ -565,7 +575,7 @@ def rerun_analysis(
     session.refresh(analysis)
 
     background_tasks.add_task(
-        run_pipeline_task,
+        rerun_pipeline_task,
         analysis.id,
         session.get_bind(),
     )
