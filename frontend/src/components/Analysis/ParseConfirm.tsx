@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { useUpdateAnalysisConfig } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
 
@@ -37,6 +38,8 @@ interface DocumentStats {
   images: number
   pages: number
   source: string
+  page_start: number
+  page_end: number
   warnings?: string[]
 }
 
@@ -61,8 +64,21 @@ function readDocuments(analysis: Analysis): DocumentStats[] {
       images: Number(item.images ?? 0),
       pages: Number(item.pages ?? 0),
       source: String(item.source ?? "all"),
+      page_start: Number(item.page_start ?? 1),
+      page_end: Number(item.page_end ?? 0),
       warnings: Array.isArray(item.warnings) ? item.warnings.map(String) : [],
     }))
+}
+
+function readPageRange(
+  analysis: Analysis,
+  role: "requirements" | "design",
+): { start: number; end: number } {
+  const document = readDocuments(analysis).find((item) => item.role === role)
+  return {
+    start: document?.page_start ?? 1,
+    end: document?.page_end ?? 0,
+  }
 }
 
 function readSource(analysis: Analysis, role: string): string {
@@ -87,6 +103,12 @@ export function ParseConfirm({
     requirements: readSource(analysis, "requirements"),
     design: readSource(analysis, "design"),
   })
+  const [pageRanges, setPageRanges] = useState<
+    Record<"requirements" | "design", { start: number; end: number }>
+  >({
+    requirements: readPageRange(analysis, "requirements"),
+    design: readPageRange(analysis, "design"),
+  })
   const updateMutation = useUpdateAnalysisConfig()
   const { showErrorToast } = useCustomToast()
 
@@ -94,21 +116,51 @@ export function ParseConfirm({
   const totalTables = documents.reduce((sum, item) => sum + item.tables, 0)
   const warnings = documents.flatMap((item) => item.warnings ?? [])
 
+  const config = () => ({
+    requirements: {
+      source: sources.requirements,
+      page_start: pageRanges.requirements.start,
+      page_end: pageRanges.requirements.end,
+    },
+    design: {
+      source: sources.design,
+      page_start: pageRanges.design.start,
+      page_end: pageRanges.design.end,
+    },
+  })
+
   const reconfigure = () => {
     updateMutation.mutate(
       {
         analysisId: analysis.id ?? "",
-        config: {
-          requirements: { source: sources.requirements },
-          design: { source: sources.design },
-        },
+        config: config(),
       },
       {
-        onSuccess: (updated) => onUpdated?.(updated),
+        onSuccess: (updated) => {
+          onUpdated?.(updated)
+          setPageRanges({
+            requirements: readPageRange(updated, "requirements"),
+            design: readPageRange(updated, "design"),
+          })
+        },
         onError: (error) =>
           showErrorToast(error instanceof Error ? error.message : "重解析失败"),
       },
     )
+  }
+
+  const applyAndParse = async () => {
+    if (!analysis.id) return
+    try {
+      const updated = await updateMutation.mutateAsync({
+        analysisId: analysis.id,
+        config: config(),
+      })
+      onUpdated?.(updated)
+      onParse?.()
+    } catch (error) {
+      showErrorToast(error instanceof Error ? error.message : "保存页范围失败")
+    }
   }
 
   return (
@@ -200,6 +252,55 @@ export function ParseConfirm({
                     </option>
                   ))}
                 </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <label
+                    htmlFor={`page-start-${role}`}
+                    className="space-y-1 text-sm"
+                  >
+                    <span className="font-medium">起始页</span>
+                    <Input
+                      id={`page-start-${role}`}
+                      type="number"
+                      min={1}
+                      value={pageRanges[role].start}
+                      onChange={(event) =>
+                        setPageRanges((current) => ({
+                          ...current,
+                          [role]: {
+                            ...current[role],
+                            start: Number(event.target.value) || 1,
+                          },
+                        }))
+                      }
+                      disabled={updateMutation.isPending}
+                    />
+                  </label>
+                  <label
+                    htmlFor={`page-end-${role}`}
+                    className="space-y-1 text-sm"
+                  >
+                    <span className="font-medium">结束页</span>
+                    <Input
+                      id={`page-end-${role}`}
+                      type="number"
+                      min={0}
+                      value={pageRanges[role].end}
+                      onChange={(event) =>
+                        setPageRanges((current) => ({
+                          ...current,
+                          [role]: {
+                            ...current[role],
+                            end: Number(event.target.value) || 0,
+                          },
+                        }))
+                      }
+                      disabled={updateMutation.isPending}
+                    />
+                  </label>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  结束页 0 表示不限制；默认值来自环境变量。
+                </p>
               </div>
             ))}
           </div>
@@ -212,17 +313,29 @@ export function ParseConfirm({
               disabled={updateMutation.isPending}
             >
               <RefreshCw className="size-4" />
-              {updateMutation.isPending ? "重解析中..." : "应用来源并重解析"}
+              {updateMutation.isPending
+                ? "重解析中..."
+                : "应用来源与页范围"}
             </Button>
             <Button
               type="button"
-              onClick={onParse}
-              disabled={parsePending || !analysis.id}
+              onClick={applyAndParse}
+              disabled={
+                parsePending ||
+                updateMutation.isPending ||
+                !analysis.id
+              }
             >
               <RefreshCw
-                className={`size-4 ${parsePending ? "animate-spin" : ""}`}
+                className={`size-4 ${
+                  parsePending || updateMutation.isPending
+                    ? "animate-spin"
+                    : ""
+                }`}
               />
-              {parsePending ? "解析中..." : "解析文档并进入需求页"}
+              {parsePending || updateMutation.isPending
+                ? "解析中..."
+                : "解析文档并进入需求页"}
             </Button>
             {Boolean(analysis.stats?.structure_parsed) &&
               onOpenRequirements && (

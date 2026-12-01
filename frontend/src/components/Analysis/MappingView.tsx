@@ -1,3 +1,4 @@
+import { Search } from "lucide-react"
 import { useState } from "react"
 
 import type {
@@ -6,8 +7,11 @@ import type {
   DesignElement,
   RequirementUnit,
 } from "@/client/types.gen"
+import { BipartiteMappingGraph } from "@/components/Analysis/BipartiteMappingGraph"
 import { MatrixView } from "@/components/Analysis/MatrixView"
 import { RelationBadge } from "@/components/Analysis/RelationBadge"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import {
   type AtomSource,
   useAtomSources,
@@ -16,12 +20,13 @@ import {
   useMappings,
   useUnits,
 } from "@/hooks/useAnalysis"
+import { designElementNumber, requirementUnitNumber } from "@/lib/units"
 
 interface MappingViewProps {
   analysisId: string
 }
 
-type ViewMode = "requirement" | "design" | "matrix"
+type ViewMode = "requirement" | "design" | "graph" | "matrix"
 
 function atomUnitLabels(
   atomId: string,
@@ -34,7 +39,7 @@ function atomUnitLabels(
       sources
         .map((source) => unitById.get(source.unit_id))
         .filter((unit): unit is RequirementUnit => Boolean(unit))
-        .map((unit) => unit.title || unit.external_id || unit.unit_key),
+        .map((unit) => unit.title || requirementUnitNumber(unit)),
     ),
   )
 }
@@ -42,6 +47,7 @@ function atomUnitLabels(
 export function MappingView({ analysisId }: MappingViewProps) {
   const [mode, setMode] = useState<ViewMode>("requirement")
   const [domain, setDomain] = useState("")
+  const [query, setQuery] = useState("")
   const { data: units = [] } = useUnits(analysisId)
   const { data: atoms = [] } = useAtoms(analysisId)
   const { data: elements = [] } = useElements(analysisId)
@@ -56,6 +62,12 @@ export function MappingView({ analysisId }: MappingViewProps) {
   )
   const elementById = new Map(
     (elements as DesignElement[]).map((element) => [element.id ?? "", element]),
+  )
+  const elementNumberById = new Map(
+    (elements as DesignElement[]).map((element, index) => [
+      element.id ?? element.element_key,
+      designElementNumber(index),
+    ]),
   )
   const sourcesByAtom = new Map<string, AtomSource[]>()
   for (const source of sources) {
@@ -78,6 +90,10 @@ export function MappingView({ analysisId }: MappingViewProps) {
       mapping,
     ])
   }
+  const mappedAtoms = new Set(
+    (mappings as AtomMapping[]).map((mapping) => mapping.atom_id),
+  ).size
+  const search = query.trim().toLowerCase()
   const sourcesByUnit = new Map<string, AtomSource[]>()
   for (const source of sources) {
     sourcesByUnit.set(source.unit_id, [
@@ -93,9 +109,28 @@ export function MappingView({ analysisId }: MappingViewProps) {
     ),
   ).sort()
 
+  const summary = (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {[
+        ["需求单元", units.length],
+        ["设计要素", elements.length],
+        ["已映射原子", mappedAtoms],
+        ["映射关系", mappings.length],
+      ].map(([label, value]) => (
+        <Card key={label}>
+          <CardContent className="pt-4">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 text-2xl font-semibold">{value}</p>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )
+
   if (mappings.length === 0) {
     return (
       <div className="space-y-3">
+        {summary}
         <p className="text-sm text-muted-foreground">
           暂无原子—要素映射。运行完整语义分析后会在这里展示多对多关系。
         </p>
@@ -103,12 +138,26 @@ export function MappingView({ analysisId }: MappingViewProps) {
     )
   }
 
+  const matches = (...values: Array<string | null | undefined>) =>
+    !search || values.some((value) => value?.toLowerCase().includes(search))
+
   return (
     <div className="space-y-4">
+      {summary}
+      <div className="relative">
+        <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索需求、原子或设计要素"
+          className="pl-8"
+        />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         {[
           ["requirement", "按需求"],
           ["design", "按设计"],
+          ["graph", "二分图"],
           ["matrix", "矩阵"],
         ].map(([value, label]) => (
           <button
@@ -141,7 +190,15 @@ export function MappingView({ analysisId }: MappingViewProps) {
         )}
       </div>
 
-      {mode === "matrix" ? (
+      {mode === "graph" ? (
+        <BipartiteMappingGraph
+          units={units as RequirementUnit[]}
+          atoms={atoms as AtomicRequirement[]}
+          elements={elements as DesignElement[]}
+          mappings={mappings as AtomMapping[]}
+          sources={sources}
+        />
+      ) : mode === "matrix" ? (
         <MatrixView analysisId={analysisId} domain={domain || undefined} />
       ) : mode === "requirement" ? (
         <div className="space-y-3">
@@ -153,15 +210,25 @@ export function MappingView({ analysisId }: MappingViewProps) {
               .map((atomId) => atomById.get(atomId))
               .filter((atom): atom is AtomicRequirement => Boolean(atom))
             if (unitAtoms.length === 0) return null
+            if (
+              !matches(
+                unit.title,
+                unit.unit_key,
+                unit.description,
+                ...unitAtoms.map((atom) => atom.text),
+              )
+            ) {
+              return null
+            }
 
             return (
               <div key={unit.id ?? unit.unit_key} className="rounded-lg border">
                 <div className="border-b bg-muted/30 px-3 py-2">
                   <p className="text-sm font-medium">
-                    {unit.title || unit.external_id || unit.unit_key}
+                    {unit.title || "需求单元"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {unit.external_id || unit.unit_key} ·{" "}
+                    {requirementUnitNumber(unit)} · {unitAtoms.length} 条原子 ·{" "}
                     {unit.section_no ?? "-"}
                   </p>
                 </div>
@@ -204,6 +271,19 @@ export function MappingView({ analysisId }: MappingViewProps) {
             const elementMappings =
               mappingsByElement.get(element.id ?? "") ?? []
             if (elementMappings.length === 0) return null
+            const elementAtoms = elementMappings
+              .map((mapping) => atomById.get(mapping.atom_id)?.text)
+              .filter((value): value is string => Boolean(value))
+            if (
+              !matches(
+                element.name,
+                element.kind,
+                element.domain,
+                ...elementAtoms,
+              )
+            ) {
+              return null
+            }
             return (
               <div
                 key={element.id ?? element.element_key}
@@ -212,8 +292,11 @@ export function MappingView({ analysisId }: MappingViewProps) {
                 <div className="border-b bg-muted/30 px-3 py-2">
                   <p className="text-sm font-medium">{element.name}</p>
                   <p className="text-[11px] text-muted-foreground">
-                    {element.kind} · {element.code ?? "-"} ·{" "}
-                    {element.domain ?? "-"}
+                    {elementNumberById.get(
+                      element.id ?? element.element_key,
+                    ) ?? "-"}{" "}
+                    · {element.kind} · {element.domain ?? "-"} ·{" "}
+                    {elementMappings.length} 条映射
                   </p>
                 </div>
                 <div className="divide-y">

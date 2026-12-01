@@ -4,16 +4,17 @@ import { useState } from "react"
 
 import type { Analysis } from "@/client/types.gen"
 import { AuditView } from "@/components/Analysis/AuditView"
-import { FindingsTable } from "@/components/Analysis/FindingsTable"
 import { MappingView } from "@/components/Analysis/MappingView"
-import { ScoreOverview } from "@/components/Analysis/ScoreOverview"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   useAnalysisPolling,
-  useFindings,
+  useAtoms,
+  useElements,
+  useMappings,
   useStartAnalysis,
+  useUnits,
 } from "@/hooks/useAnalysis"
 import useCustomToast from "@/hooks/useCustomToast"
 
@@ -26,11 +27,10 @@ export const Route = createFileRoute(
   }),
 })
 
-type ResultTab = "overview" | "findings" | "mappings" | "audit"
+type ResultTab = "overview" | "mappings" | "audit"
 
 const TABS: Array<[ResultTab, string]> = [
   ["overview", "概览"],
-  ["findings", "问题"],
   ["mappings", "映射"],
   ["audit", "审计"],
 ]
@@ -89,11 +89,44 @@ function DocumentCard({ documents }: { documents: DocumentStats[] }) {
   )
 }
 
+function MappingSummary({ analysisId }: { analysisId: string }) {
+  const { data: units = [] } = useUnits(analysisId)
+  const { data: atoms = [] } = useAtoms(analysisId)
+  const { data: elements = [] } = useElements(analysisId)
+  const { data: mappings = [] } = useMappings(analysisId)
+  const mappedAtoms = new Set(mappings.map((mapping) => mapping.atom_id)).size
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {[
+        ["需求单元", units.length],
+        ["设计要素", elements.length],
+        ["原子", atoms.length],
+        ["已映射原子", mappedAtoms],
+      ].map(([label, value]) => (
+        <Card key={label}>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              {label}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl font-semibold">{value}</p>
+            <p className="text-xs text-muted-foreground">
+              {label === "已映射原子"
+                ? `${mappings.length} 条映射关系`
+                : "当前分析"}
+            </p>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
 function ConsistencyPage() {
   const { analysisId } = Route.useParams()
   const { data: analysis } = useAnalysisPolling(analysisId)
-  const { data: findings = [], isLoading: findingsLoading } =
-    useFindings(analysisId)
   const startMutation = useStartAnalysis()
   const { showErrorToast } = useCustomToast()
   const [tab, setTab] = useState<ResultTab>("overview")
@@ -103,7 +136,13 @@ function ConsistencyPage() {
   const status = analysis.status ?? "parsed"
   const dirty = Boolean(analysis.stats?.dirty)
   const documents = documentStats(analysis)
-  const canStart = status === "parsed" || status === "failed"
+  const canStart = status !== "running"
+  const startLabel =
+    status === "done"
+      ? "重新生成映射"
+      : status === "failed"
+        ? "重新运行"
+        : "运行一致性分析"
 
   const start = () => {
     if (!analysis.id) return
@@ -137,7 +176,7 @@ function ConsistencyPage() {
             ) : (
               <Play className="size-4" />
             )}
-            {status === "failed" ? "重新运行" : "运行一致性分析"}
+            {status === "failed" ? "重新运行" : startLabel}
           </Button>
         )}
         {status === "running" && (
@@ -171,24 +210,9 @@ function ConsistencyPage() {
           <div className="space-y-4 xl:h-[calc(100vh-24rem)] xl:overflow-y-auto xl:pr-1">
             {tab === "overview" && (
               <div className="space-y-4">
-                {findingsLoading ? (
-                  <p className="text-sm text-muted-foreground">问题加载中...</p>
-                ) : (
-                  <ScoreOverview analysis={analysis} findings={findings} />
-                )}
+                <MappingSummary analysisId={analysisId} />
                 <DocumentCard documents={documents} />
               </div>
-            )}
-
-            {tab === "findings" && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">问题清单</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <FindingsTable analysisId={analysisId} />
-                </CardContent>
-              </Card>
             )}
 
             {tab === "mappings" && (

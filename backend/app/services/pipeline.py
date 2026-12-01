@@ -37,7 +37,6 @@ from app.services.design import (
     extract_text_element,
     infer_domain,
     judge_blocks,
-    prepare_elements_for_retrieval,
     rule_kind,
 )
 from app.services.docx_reader import iter_blocks
@@ -713,33 +712,46 @@ def _run_semantic_stage(
     units: list[RequirementUnit],
     elements: list[DesignElement],
 ) -> dict:
-    """对前若干单元做真实检索与 LLM 裁决，生成原子和映射。"""
-    config = analysis.config or {}
-    max_units = max(1, min(int(config.get("semantic_units", 4)), 20))
-    client = build_client(settings)
-    embedder = build_embedding_client(settings)
-
-    selected_units = [
-        unit for unit in units
-        if unit.raw_text or unit.description
-    ][:max_units]
-    _create_fallback_atoms(session, analysis.id, selected_units)
-    atoms = _atoms_for_units(session, selected_units)
-    if not atoms:
+    """对全部原子做 BM25 召回与 LLM 裁决，生成多对多映射。"""
+    if not units or not elements:
         return {"enabled": False, "atoms": 0, "mappings": 0}
 
-    titles: dict[uuid.UUID, str] = {
-        atom.id: (
-            unit.title or unit.section_title or ""
-        )
-        for atom, unit in zip(atoms, selected_units, strict=False)
+    client = build_client(settings)
+    unit_by_id = {unit.id: unit for unit in units}
+    unit_ids = list(unit_by_id)
+    sources = list(
+        session.exec(
+            select(AtomSource)
+            .where(AtomSource.unit_id.in_(unit_ids))
+            .order_by(AtomSource.seq)
+        ).all()
+    )
+    atom_ids = [source.atom_id for source in sources]
+    atoms_by_id = {
+        atom.id: atom
+        for atom in session.exec(
+            select(AtomicRequirement).where(
+                AtomicRequirement.id.in_(atom_ids)
+            )
+        ).all()
     }
 
-    for element in elements[:20]:
-        prepare_elements_for_retrieval([element], embedder)
-    session.add_all(elements)
-    prepare_atoms_for_merge(atoms, embedder, titles)
-    session.add_all(atoms)
+    atom_pairs: list[tuple[AtomicRequirement, RequirementUnit]] = []
+    seen_atoms: set[uuid.UUID] = set()
+    for source in sources:
+        atom = atoms_by_id.get(source.atom_id)
+        unit = unit_by_id.get(source.unit_id)
+        if atom is None or unit is None or atom.id in seen_atoms:
+            continue
+        seen_atoms.add(atom.id)
+        title = unit.title or unit.section_title or ""
+        atom.search_text = f"{atom.text} {title}".strip()
+        atom_pairs.append((atom, unit))
+
+    if not atom_pairs:
+        return {"enabled": False, "atoms": 0, "mappings": 0}
+
+    session.add_all([atom for atom, _unit in atom_pairs])
     session.commit()
 
     index = BM25FieldIndex(
@@ -763,16 +775,19 @@ def _run_semantic_stage(
     }
 
     mappings: list[AtomMapping] = []
-    for atom, unit in zip(atoms, selected_units, strict=False):
+    for atom, unit in atom_pairs:
         candidates = retriever.for_atom(analysis.id, atom, k=5)
         if not candidates:
             continue
-        verdict = judge_atom(
-            client,
-            atom.text,
-            unit.title or unit.section_title or "",
-            candidates,
-        )
+        try:
+            verdict = judge_atom(
+                client,
+                atom.text,
+                unit.title or unit.section_title or "",
+                candidates,
+            )
+        except LLMError:
+            continue
         verdict = validate_refs(verdict, candidates)
         texts = {
             candidate.element_key: (
@@ -821,7 +836,7 @@ def _run_semantic_stage(
 
     semantic_findings = collect_findings(
         analysis.id,
-        atoms,
+        [atom for atom, _unit in atom_pairs],
         elements,
         mappings,
     )
@@ -830,8 +845,8 @@ def _run_semantic_stage(
 
     return {
         "enabled": True,
-        "units": len(selected_units),
-        "atoms": len(atoms),
+        "units": len(units),
+        "atoms": len(atom_pairs),
         "mappings": len(mappings),
         "findings": len(semantic_findings),
     }
@@ -1284,11 +1299,8 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         )
 
         semantic_stats: dict = {"enabled": False}
-        if (
-            (analysis.config or {}).get("semantic")
-            and settings.llm_enabled
-            and settings.embedding_enabled
-        ):
+        semantic_enabled = (analysis.config or {}).get("semantic", True)
+        if semantic_enabled and settings.llm_enabled:
             _update(session, analysis, 60, "semantic")
             semantic_stats = _run_semantic_stage(
                 session,
