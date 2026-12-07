@@ -55,10 +55,10 @@ docs/
 ### 1. 配置环境变量
 
 ```bash
-cp .env.local.example .env.local
+cp .env.example .env
 ```
 
-编辑 `.env.local`，至少填写：
+编辑 `.env`，至少填写：
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/consistency_analyzer
@@ -71,7 +71,7 @@ EMBEDDING_MODEL=Qwen3-Embedding-0.6B
 EMBEDDING_DIM=1024
 ```
 
-`.env.local` 会被加载并覆盖 `.env`，且已被 gitignore。`EMBEDDING_BASE_URL` 可以填 base URL，代码会自动补 `/embeddings`；填完整 `/embeddings` 地址也不会重复拼接。
+配置从项目根目录的 `.env` 读取（可由 `.env.example` 复制），且 `.env` 已被 gitignore。`EMBEDDING_BASE_URL` 可以填 base URL，代码会自动补 `/embeddings`；填完整 `/embeddings` 地址也不会重复拼接。
 
 ### 2. 准备数据库
 
@@ -218,7 +218,7 @@ cd backend
 uv run python scripts/dev_run.py
 ```
 
-读取 `.env`/`.env.local` 的页范围，解析两份样例并输出规则问题摘要到：
+读取 `.env` 的页范围，解析两份样例并输出规则问题摘要到：
 
 ```text
 backend/artifacts/dev_run_findings.json

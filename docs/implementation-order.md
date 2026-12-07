@@ -154,7 +154,7 @@
 |---|---|---|---|---|
 | I1 | 样例端到端 | 真实 LLM/embedding 跑一遍 | 8 个已知缺陷 ≥7 命中 | ✅（3 units→3 atoms→6 mappings；145 findings，≥7） |
 | I2 | 异构夹具 | 合成英文表格型 + 条款型 docx | 全流程通过 | ✅（2 夹具；英文表格/条款均跑通） |
-| I3 | 文档与脚本 | README、`.env.local.example`、演示步骤 | 新人可按文档跑起来 | ✅（README/demo/env example/快速开始） |
+| I3 | 文档与脚本 | README、`.env.example`、演示步骤 | 新人可按文档跑起来 | ✅（README/demo/env example/快速开始） |
 | I4 | 全量验证 | pytest、ruff、前端 build、迁移 | 全绿 | ✅（179 tests、ruff、pnpm build、alembic head/check） |
 | I5 | 演示走查 | 按演示脚本走一遍 | 无阻断问题 | ⬜ |
 

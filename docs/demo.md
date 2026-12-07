@@ -158,7 +158,7 @@ new / closed / persisting
 
 ### embedding 404
 
-检查 `.env.local`：
+检查 `.env`：
 
 ```dotenv
 EMBEDDING_BASE_URL=http://host:4000/v1

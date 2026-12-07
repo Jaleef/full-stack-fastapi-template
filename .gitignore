@@ -9,6 +9,9 @@ backend/app/frontend/
 
 .venv
 *.env
+.env.local
+.env.local.*
+!.env.local.example
 __pycache__
 app.egg-info
 *.pyc
@@ -21,3 +24,7 @@ htmlcov
 
 .tanstack/
 
+samples/
+pytest-of-jeffp/
+backend/artifacts/
+backend/data/

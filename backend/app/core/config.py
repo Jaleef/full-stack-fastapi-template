@@ -10,7 +10,7 @@ PROJECT_DIR = BACKEND_DIR.parent
 
 
 class Settings(BaseSettings):
-    """运行时配置，来自 .env 与 .env.local。"""
+    """运行时配置，来自项目根目录的 .env。"""
 
     model_config = SettingsConfigDict(
         env_file=(
