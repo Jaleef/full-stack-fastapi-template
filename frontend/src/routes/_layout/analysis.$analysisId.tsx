@@ -3,7 +3,10 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"
 import { ExportMenu } from "@/components/Analysis/ExportMenu"
-import { useAnalysisPolling } from "@/hooks/useAnalysis"
+import {
+  useAnalysisPolling,
+  useAnalysisResultRefresh,
+} from "@/hooks/useAnalysis"
 
 export const Route = createFileRoute("/_layout/analysis/$analysisId")({
   component: AnalysisLayout,
@@ -46,6 +49,8 @@ const STATUS_CLASSES: Record<string, string> = {
 function AnalysisLayout() {
   const { analysisId } = Route.useParams()
   const { data: analysis, isLoading, isError } = useAnalysisPolling(analysisId)
+  // 运行结束后刷新数据，避免各子页面停留在上一次运行的结果上。
+  useAnalysisResultRefresh(analysisId, analysis?.status)
 
   if (isLoading) {
     return (

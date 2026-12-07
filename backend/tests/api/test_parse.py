@@ -67,6 +67,8 @@ def test_parse_creates_units_and_elements_without_findings(
     assert analysis["status"] == "parsed"
     assert analysis["progress"] == 100
     assert analysis["stats"]["structure_parsed"] is True
+    # parsing 标记必须复位，前端靠它区分"解析中"与"一致性分析运行中"
+    assert analysis["stats"]["parsing"] is False
     assert analysis["stats"]["units"] > 0
     assert analysis["stats"]["elements"] > 0
     assert analysis["stats"]["findings"] == 0

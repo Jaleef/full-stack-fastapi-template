@@ -130,6 +130,7 @@ function ConsistencyPage() {
   const { data: units = [] } = useUnits(analysisId)
   const { data: atoms = [] } = useAtoms(analysisId)
   const { data: elements = [] } = useElements(analysisId)
+  const mappingsQuery = useMappings(analysisId)
   const startMutation = useStartAnalysis()
   const { showErrorToast } = useCustomToast()
   const [tab, setTab] = useState<ResultTab>("overview")
@@ -140,6 +141,8 @@ function ConsistencyPage() {
   const dirty = Boolean(analysis.stats?.dirty)
   const documents = documentStats(analysis)
   const canStart = status !== "running" && units.length > 0 && atoms.length > 0 && elements.length > 0
+  // 启动时旧结果缓存已被丢弃：等本次运行的结果取回再渲染，避免闪回上一轮数据。
+  const resultsLoading = mappingsQuery.isLoading
   const missingRequirements = units.length === 0 || atoms.length === 0
   const missingDesign = elements.length === 0
   const startLabel =
@@ -209,7 +212,7 @@ function ConsistencyPage() {
           <Button
             type="button"
             onClick={start}
-            disabled={startMutation.isPending}
+            disabled={startMutation.isPending || status === "running"}
           >
             {startMutation.isPending ? (
               <RefreshCw className="size-4 animate-spin" />
@@ -228,7 +231,13 @@ function ConsistencyPage() {
 
       {status !== "done" && <DocumentCard documents={documents} />}
 
-      {status === "done" && (
+      {status === "done" && resultsLoading && (
+        <p className="text-sm text-muted-foreground">
+          正在加载本次运行的结果...
+        </p>
+      )}
+
+      {status === "done" && !resultsLoading && (
         <>
           <nav className="flex flex-wrap gap-1 rounded-lg border bg-muted/30 p-1">
             {TABS.map(([value, label]) => (

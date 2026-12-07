@@ -8,8 +8,18 @@ interface AnalysisProgressProps {
   analysis: Analysis
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  parsed: "已解析",
+  running: "运行中",
+  cancelled: "已取消",
+  done: "已完成",
+  failed: "失败",
+}
+
 const STAGE_LABELS: Record<string, string> = {
   queued: "排队",
+  parsing: "解析文档结构",
+  atoms: "拆分原子需求",
   clear: "清理旧结果",
   parse: "解析文档",
   units: "抽取需求单元",
@@ -57,7 +67,7 @@ export function AnalysisProgress({ analysis }: AnalysisProgressProps) {
             ) : (
               <span className="size-1.5 rounded-full bg-current" />
             )}
-            {status}
+            {STATUS_LABELS[status] ?? status}
           </span>
           <span className="text-sm text-muted-foreground">阶段：{stage}</span>
           <span className="ml-auto text-sm font-medium tabular-nums">

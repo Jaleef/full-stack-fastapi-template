@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  isParsing,
   useAnalysis,
   useAtomSources,
   useAtoms,
@@ -29,12 +30,16 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const { data: atoms = [] } = useAtoms(analysisId)
   const { data: sources = [] } = useAtomSources(analysisId)
   const { data: analysis } = useAnalysis(analysisId)
+  // parsing：正在结构解析；busy：任何运行中（含一致性分析）
+  const parsing = isParsing(analysis)
+  const busy = analysis?.status === "running"
   const parseMutation = useParseRequirements()
   const queryClient = useQueryClient()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
   useEffect(() => {
-    if (analysis?.status !== "running") return
+    // 只有结构解析才会改写单元与原子；一致性分析运行中不需要轮询
+    if (!parsing) return
     const timer = window.setInterval(() => {
       for (const key of [
         "analysis",
@@ -48,7 +53,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
       }
     }, 1500)
     return () => window.clearInterval(timer)
-  }, [analysis?.status, analysisId, queryClient])
+  }, [parsing, analysisId, queryClient])
 
   const [query, setQuery] = useState("")
   const [domain, setDomain] = useState("all")
@@ -146,19 +151,24 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
               type="button"
               variant="outline"
               onClick={parse}
-              disabled={parseMutation.isPending}
+              disabled={parseMutation.isPending || busy}
             >
               <RefreshCw
                 className={`size-4 ${
-                  parseMutation.isPending ? "animate-spin" : ""
+                  parseMutation.isPending || parsing ? "animate-spin" : ""
                 }`}
               />
-              {parseMutation.isPending
+              {parseMutation.isPending || parsing
                 ? "解析中..."
                 : structureParsed
                   ? "重新解析"
                   : "解析文档"}
             </Button>
+            {busy && !parsing && (
+              <span className="self-center text-xs text-muted-foreground">
+                一致性分析运行中，完成后可重新解析
+              </span>
+            )}
             <Button type="button" onClick={openCreate}>
               <Plus className="size-4" />
               新建单元

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  isParsing,
   useAnalysis,
   useCancelAnalysis,
   useElements,
@@ -34,9 +35,12 @@ const KIND_LABELS: Record<string, string> = {
 
 export function DesignPage({ analysisId }: DesignPageProps) {
   const { data: analysis } = useAnalysis(analysisId)
+  // parsing：正在结构解析；busy：任何运行中（含一致性分析）
+  const parsing = isParsing(analysis)
+  const busy = analysis?.status === "running"
   const { data: elements = [], isLoading, isError } = useElements(
     analysisId,
-    analysis?.status === "running" ? 1500 : false,
+    parsing ? 1500 : false,
   )
   const parseMutation = useParseDesign()
   const cancelMutation = useCancelAnalysis()
@@ -202,7 +206,7 @@ export function DesignPage({ analysisId }: DesignPageProps) {
             </p>
           </div>
           <div className="flex gap-2">
-            {analysis?.status === "running" && (
+            {parsing && (
               <Button
                 type="button"
                 variant="destructive"
@@ -217,25 +221,24 @@ export function DesignPage({ analysisId }: DesignPageProps) {
               type="button"
               variant="outline"
               onClick={parse}
-              disabled={
-                parseMutation.isPending || analysis?.status === "running"
-              }
+              disabled={parseMutation.isPending || busy}
             >
               <RefreshCw
                 className={`size-4 ${
-                  parseMutation.isPending || analysis?.status === "running"
-                    ? "animate-spin"
-                    : ""
+                  parseMutation.isPending || parsing ? "animate-spin" : ""
                 }`}
               />
-              {analysis?.status === "running"
+              {parseMutation.isPending || parsing
                 ? "解析中..."
-                : parseMutation.isPending
-                  ? "解析中..."
-                  : structureParsed
-                    ? "重新解析"
-                    : "解析文档"}
+                : structureParsed
+                  ? "重新解析"
+                  : "解析文档"}
             </Button>
+            {busy && !parsing && (
+              <span className="self-center text-xs text-muted-foreground">
+                一致性分析运行中，完成后可重新解析
+              </span>
+            )}
             <Button type="button" onClick={openCreate}>
               <Plus className="size-4" />
               新建要素

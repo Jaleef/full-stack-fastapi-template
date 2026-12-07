@@ -135,7 +135,9 @@ export function AuditView({ analysisId }: AuditViewProps) {
       {mode === "blocks" && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            显示前 200 条，当前过滤后 {filteredDecisions.length} 条。
+            {decisionsQuery.isLoading
+              ? "正在加载块判定..."
+              : `显示前 200 条，当前过滤后 ${filteredDecisions.length} 条。`}
           </p>
           <div className="overflow-hidden rounded-lg border">
             <table className="w-full text-xs">
@@ -188,7 +190,9 @@ export function AuditView({ analysisId }: AuditViewProps) {
                       colSpan={4}
                       className="px-3 py-6 text-center text-sm text-muted-foreground"
                     >
-                      暂无块判定记录
+                      {decisionsQuery.isLoading
+                        ? "正在加载块判定..."
+                        : "暂无块判定记录"}
                     </td>
                   </tr>
                 )}

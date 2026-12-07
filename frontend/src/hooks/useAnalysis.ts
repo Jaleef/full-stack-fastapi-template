@@ -1,6 +1,7 @@
 // 分析相关查询与变更 hooks。
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef } from "react"
 
 import {
   AnalysesService,
@@ -24,6 +25,21 @@ import type {
 } from "@/client/types.gen"
 
 const ANALYSES_KEY = ["analyses"] as const
+
+/** 结构数据：一次运行不会重写它们，只需要标记过期。 */
+const STRUCTURE_KEYS = ["units", "atoms", "atom-sources", "elements"] as const
+
+/** 结果数据：一次运行会先清空再重写，必须丢弃旧缓存，否则会闪回上一次的结果。 */
+const RESULT_KEYS = ["findings", "mappings", "parse-decisions"] as const
+
+/**
+ * 是否正在执行结构解析。
+ * 一致性分析运行时 status 同样是 running，必须用后端的 parsing 标记区分，
+ * 否则需求/设计页会把一致性分析误显示成"解析中"。
+ */
+export function isParsing(analysis?: Analysis): boolean {
+  return analysis?.status === "running" && analysis.stats?.parsing === true
+}
 
 async function fetchAnalysis(analysisId: string): Promise<Analysis> {
   const response = await AnalysesService.getAnalysis({
@@ -114,13 +130,35 @@ export function useStartAnalysis() {
       ).data as Analysis,
     onSuccess: (data) => {
       if (data?.id) {
-        queryClient.invalidateQueries({
-          queryKey: ["analysis", data.id],
-        })
+        // 后端已同步置为 running：立刻写进缓存，
+        // 避免启动窗口内仍显示旧状态、进度条停在 100%、按钮可重复点击。
+        queryClient.setQueryData(["analysis", data.id], data)
+        // 后端会清空并重写这些结果，先丢弃旧缓存，避免旧结果闪回。
+        resetResults(queryClient, data.id)
+        invalidateStructure(queryClient, data.id)
       }
       queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })
     },
   })
+}
+
+/**
+ * 运行结束（running → 其他状态）时刷新数据，
+ * 避免页面停留在上一次运行的结果上。
+ */
+export function useAnalysisResultRefresh(analysisId: string, status?: string) {
+  const queryClient = useQueryClient()
+  const previous = useRef<string | undefined>(undefined)
+
+  useEffect(() => {
+    const was = previous.current
+    previous.current = status
+    if (was === "running" && status && status !== "running") {
+      resetResults(queryClient, analysisId)
+      invalidateStructure(queryClient, analysisId)
+      queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })
+    }
+  }, [analysisId, queryClient, status])
 }
 
 /** 轮询分析进度。 */
@@ -136,19 +174,34 @@ export function useAnalysisPolling(analysisId: string) {
   })
 }
 
+function invalidateStructure(
+  queryClient: ReturnType<typeof useQueryClient>,
+  analysisId: string,
+) {
+  for (const key of STRUCTURE_KEYS) {
+    queryClient.invalidateQueries({ queryKey: [key, analysisId] })
+  }
+}
+
+/**
+ * 丢弃上一次运行的结果缓存。
+ * 挂载中的查询回到加载态，未挂载的查询下次挂载时重新拉取，
+ * 因此运行结束后不会先渲染出上一轮的映射、问题与审计。
+ */
+function resetResults(
+  queryClient: ReturnType<typeof useQueryClient>,
+  analysisId: string,
+) {
+  for (const key of RESULT_KEYS) {
+    queryClient.resetQueries({ queryKey: [key, analysisId] })
+  }
+}
+
 function invalidateAnalysisData(
   queryClient: ReturnType<typeof useQueryClient>,
   analysisId: string,
 ) {
-  for (const key of [
-    "analysis",
-    "units",
-    "atoms",
-    "atom-sources",
-    "elements",
-    "findings",
-    "mappings",
-  ]) {
+  for (const key of ["analysis", ...STRUCTURE_KEYS, ...RESULT_KEYS]) {
     queryClient.invalidateQueries({ queryKey: [key, analysisId] })
   }
   queryClient.invalidateQueries({ queryKey: ANALYSES_KEY })

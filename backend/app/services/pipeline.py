@@ -1067,6 +1067,8 @@ def parse_structure(
     stats = dict(previous_stats)
     stats.pop("cancel_requested", None)
     stats["cancelled"] = False
+    # parsing 标记"正在结构解析"，用于区分一致性分析运行中（两者 status 都是 running）
+    stats["parsing"] = True
     run_id = uuid.uuid4().hex
     stats["parse_run_id"] = run_id
     analysis.stats = stats
@@ -1190,6 +1192,7 @@ def parse_structure(
             "atoms": atom_count,
             "findings": 0,
             "dirty": False,
+            "parsing": False,
             "parsed_at": datetime.now(UTC).isoformat(),
         }
         analysis.progress = 100
@@ -1210,6 +1213,7 @@ def parse_structure(
             stats["cancelled"] = True
             stats["cancel_requested"] = False
             stats["structure_parsed"] = False
+            stats["parsing"] = False
             analysis.stats = stats
             analysis.status = "cancelled"
             analysis.stage = "cancelled"
@@ -1224,6 +1228,9 @@ def parse_structure(
         session.rollback()
         analysis = session.get(Analysis, analysis_id)
         if analysis is not None:
+            failed_stats = dict(analysis.stats or {})
+            failed_stats["parsing"] = False
+            analysis.stats = failed_stats
             analysis.status = "failed"
             analysis.stage = "failed"
             analysis.error = str(exc)[:2000]
@@ -1376,6 +1383,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
             "findings": len(findings_by_code_source),
             "atoms": atom_count,
             "structure_parsed": True,
+            "parsing": False,
             "dirty": False,
             "findings_by_code": dict(findings_by_code),
             "findings_by_severity": dict(findings_by_severity),
