@@ -7,6 +7,7 @@ import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete
 from sqlmodel import Session, select
@@ -252,6 +253,54 @@ def _check_cancelled(
         raise AnalysisCancelled
     if stats.get("cancel_requested"):
         raise AnalysisCancelled
+
+
+def _check_run_cancelled(
+    session: Session,
+    analysis_id: uuid.UUID,
+    run_id: str,
+) -> None:
+    """一致性分析的协作式停止检查。
+
+    被请求停止，或已被新一轮运行接管时抛 AnalysisCancelled。
+    """
+    session.expire_all()
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        return
+    stats = analysis.stats or {}
+    if stats.get("run_id") != run_id:
+        raise AnalysisCancelled
+    if stats.get("cancel_requested"):
+        raise AnalysisCancelled
+
+
+def _snapshot_consistency_results(
+    session: Session,
+    analysis_id: uuid.UUID,
+) -> dict[str, list[dict[str, Any]]]:
+    """把当前一致性结果读成字典快照，供中途停止时恢复。"""
+    snapshot: dict[str, list[dict[str, Any]]] = {}
+    for model in (Finding, AtomMapping, ParseDecision):
+        rows = session.exec(
+            select(model).where(model.analysis_id == analysis_id)
+        ).all()
+        snapshot[model.__name__] = [row.model_dump() for row in rows]
+    return snapshot
+
+
+def _restore_consistency_results(
+    session: Session,
+    analysis_id: uuid.UUID,
+    snapshot: dict[str, list[dict[str, Any]]],
+) -> None:
+    """停止分析后把上一次的结果写回，页面继续展示原来的数据。"""
+    _clear_consistency_results(session, analysis_id)
+    for model in (Finding, AtomMapping, ParseDecision):
+        rows = snapshot.get(model.__name__, [])
+        if rows:
+            session.add_all([model(**row) for row in rows])
+    session.commit()
 
 
 def _with_section_domain(
@@ -711,6 +760,7 @@ def _run_semantic_stage(
     analysis: Analysis,
     units: list[RequirementUnit],
     elements: list[DesignElement],
+    run_id: str | None = None,
 ) -> dict:
     """对全部原子做 BM25 召回与 LLM 裁决，生成多对多映射。"""
     if not units or not elements:
@@ -776,6 +826,8 @@ def _run_semantic_stage(
 
     mappings: list[AtomMapping] = []
     for atom, unit in atom_pairs:
+        if run_id is not None:
+            _check_run_cancelled(session, analysis.id, run_id)
         candidates = retriever.for_atom(analysis.id, atom, k=5)
         if not candidates:
             continue
@@ -1289,6 +1341,13 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         "element_ids": [str(value) for value in element_ids],
     }
 
+    run_id = uuid.uuid4().hex
+    stats = dict(analysis.stats or {})
+    stats["run_id"] = run_id
+    stats["cancel_requested"] = False
+    stats["cancelled"] = False
+    stats["parsing"] = False
+    analysis.stats = stats
     analysis.status = "running"
     analysis.progress = 0
     analysis.stage = "queued"
@@ -1297,14 +1356,20 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     session.add(analysis)
     session.commit()
 
+    # 先把上一次的结果读成快照：中途被停止时写回，页面继续展示原来的数据
+    previous_results = _snapshot_consistency_results(session, analysis_id)
+
     try:
         _update(session, analysis, 5, "clear")
+        _check_run_cancelled(session, analysis_id, run_id)
         _clear_consistency_results(session, analysis_id)
 
         _update(session, analysis, 15, "parse")
+        _check_run_cancelled(session, analysis_id, run_id)
         requirement_blocks, design_blocks = _load_blocks(session, analysis)
 
         _update(session, analysis, 35, "load_units")
+        _check_run_cancelled(session, analysis_id, run_id)
         units = list(
             session.exec(
                 select(RequirementUnit)
@@ -1314,6 +1379,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         )
 
         _update(session, analysis, 55, "load_design")
+        _check_run_cancelled(session, analysis_id, run_id)
         elements = list(
             session.exec(
                 select(DesignElement)
@@ -1331,9 +1397,11 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
                 analysis,
                 units,
                 elements,
+                run_id=run_id,
             )
 
         _update(session, analysis, 65, "audit")
+        _check_run_cancelled(session, analysis_id, run_id)
         decisions = _build_decisions(
             analysis_id,
             requirement_blocks,
@@ -1343,6 +1411,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         session.commit()
 
         _update(session, analysis, 75, "rules")
+        _check_run_cancelled(session, analysis_id, run_id)
         headings = _read_headings(requirement_blocks)
         register_builtin_rules()
         findings = run_rules(
@@ -1357,6 +1426,7 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         )
         session.commit()
         _update(session, analysis, 90, "aggregate")
+        _check_run_cancelled(session, analysis_id, run_id)
 
         findings_by_code_source = list(
             session.exec(
@@ -1399,6 +1469,29 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         analysis.progress = 100
         analysis.stage = "done"
         analysis.status = "done"
+        analysis.finished_at = datetime.now(UTC)
+        session.add(analysis)
+        session.commit()
+        session.refresh(analysis)
+        return analysis
+    except AnalysisCancelled:
+        session.rollback()
+        analysis = session.get(Analysis, analysis_id)
+        if analysis is None:
+            raise
+        stats = dict(analysis.stats or {})
+        if stats.get("run_id") not in (None, run_id):
+            # 已被新一轮运行接管，交给新一轮处理
+            return analysis
+        _restore_consistency_results(session, analysis_id, previous_results)
+        stats = dict(analysis.stats or {})
+        stats["cancelled"] = True
+        stats["cancel_requested"] = False
+        stats["parsing"] = False
+        analysis.stats = stats
+        analysis.status = "cancelled"
+        analysis.stage = "cancelled"
+        analysis.error = "用户已停止分析，已恢复上一次的结果"
         analysis.finished_at = datetime.now(UTC)
         session.add(analysis)
         session.commit()

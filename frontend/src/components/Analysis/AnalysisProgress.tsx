@@ -94,7 +94,7 @@ export function AnalysisProgress({ analysis }: AnalysisProgressProps) {
           <Alert variant={status === "cancelled" ? "default" : "destructive"}>
             <AlertTriangle className="size-4" />
             <AlertTitle>
-              {status === "cancelled" ? "解析已取消" : "运行失败"}
+              {status === "cancelled" ? "已停止" : "运行失败"}
             </AlertTitle>
             <AlertDescription>{analysis.error}</AlertDescription>
           </Alert>

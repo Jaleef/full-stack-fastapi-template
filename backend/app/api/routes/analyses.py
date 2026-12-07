@@ -484,6 +484,31 @@ def cancel_analysis(
     return analysis
 
 
+@router.post("/{analysis_id}/cancel/run", response_model=Analysis)
+def cancel_run_analysis(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+) -> Analysis:
+    """请求停止正在执行的一致性分析。
+
+    协作式停止：只写停止标记，由流水线在下一次检查点退出并恢复上一次的结果。
+    结构解析运行中不适用（解析用 /cancel）。
+    """
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="分析不存在")
+    stats = dict(analysis.stats or {})
+    if analysis.status != "running" or stats.get("parsing"):
+        return analysis
+
+    stats["cancel_requested"] = True
+    analysis.stats = stats
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+    return analysis
+
+
 @router.post("/{analysis_id}/run", response_model=Analysis)
 def start_analysis(
     session: SessionDep,

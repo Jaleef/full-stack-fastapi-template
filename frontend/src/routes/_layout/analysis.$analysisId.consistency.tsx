@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { FileText, Play, RefreshCw } from "lucide-react"
+import { FileText, Play, RefreshCw, Square } from "lucide-react"
 import { useState } from "react"
 
 import type { Analysis } from "@/client/types.gen"
@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   useAnalysisPolling,
   useAtoms,
+  useCancelRun,
   useElements,
   useMappings,
   useStartAnalysis,
@@ -132,7 +133,8 @@ function ConsistencyPage() {
   const { data: elements = [] } = useElements(analysisId)
   const mappingsQuery = useMappings(analysisId)
   const startMutation = useStartAnalysis()
-  const { showErrorToast } = useCustomToast()
+  const cancelMutation = useCancelRun()
+  const { showErrorToast, showSuccessToast } = useCustomToast()
   const [tab, setTab] = useState<ResultTab>("overview")
 
   if (!analysis) return null
@@ -143,14 +145,26 @@ function ConsistencyPage() {
   const canStart = status !== "running" && units.length > 0 && atoms.length > 0 && elements.length > 0
   // 启动时旧结果缓存已被丢弃：等本次运行的结果取回再渲染，避免闪回上一轮数据。
   const resultsLoading = mappingsQuery.isLoading
+  const stopRequested = Boolean(analysis.stats?.cancel_requested)
+  // 被停止后继续展示上一次的结果
+  const showResults = status === "done" || status === "cancelled"
   const missingRequirements = units.length === 0 || atoms.length === 0
   const missingDesign = elements.length === 0
   const startLabel =
     status === "done"
       ? "重新生成映射"
-      : status === "failed"
+      : status === "failed" || status === "cancelled"
         ? "重新运行"
         : "运行一致性分析"
+
+  const stop = () => {
+    if (!analysis.id) return
+    cancelMutation.mutate(analysis.id, {
+      onSuccess: () => showSuccessToast("已请求停止分析"),
+      onError: (error) =>
+        showErrorToast(error instanceof Error ? error.message : "停止失败"),
+    })
+  }
 
   const start = () => {
     if (!analysis.id) return
@@ -223,21 +237,32 @@ function ConsistencyPage() {
           </Button>
         )}
         {status === "running" && (
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={stop}
+            disabled={cancelMutation.isPending || stopRequested}
+          >
+            <Square className="size-4" />
+            {cancelMutation.isPending || stopRequested ? "正在停止..." : "停止分析"}
+          </Button>
+        )}
+        {status === "running" && (
           <p className="text-sm text-muted-foreground">
             分析运行中，页面会自动刷新。
           </p>
         )}
       </div>
 
-      {status !== "done" && <DocumentCard documents={documents} />}
+      {!showResults && <DocumentCard documents={documents} />}
 
-      {status === "done" && resultsLoading && (
+      {showResults && resultsLoading && (
         <p className="text-sm text-muted-foreground">
           正在加载本次运行的结果...
         </p>
       )}
 
-      {status === "done" && !resultsLoading && (
+      {showResults && !resultsLoading && (
         <>
           <nav className="flex flex-wrap gap-1 rounded-lg border bg-muted/30 p-1">
             {TABS.map(([value, label]) => (

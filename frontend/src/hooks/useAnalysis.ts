@@ -271,6 +271,25 @@ export function useCancelAnalysis() {
   })
 }
 
+/** 请求停止正在执行的一致性分析。 */
+export function useCancelRun() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (analysisId: string) =>
+      (
+        await client.post<Analysis>({
+          url: `/api/v1/analyses/${analysisId}/cancel/run`,
+        })
+      ).data as Analysis,
+    onSuccess: (data) => {
+      // 停止是协作式的：状态仍是 running，等流水线退出后由刷新钩子拉回上一次的结果
+      if (data?.id) {
+        queryClient.setQueryData(["analysis", data.id], data)
+      }
+    },
+  })
+}
+
 /** 新建需求单元。 */
 export function useCreateUnit() {
   const queryClient = useQueryClient()

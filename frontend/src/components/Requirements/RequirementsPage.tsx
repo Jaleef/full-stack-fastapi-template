@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Plus, RefreshCw, Search } from "lucide-react"
+import { Plus, RefreshCw, Search, Square } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
@@ -15,6 +15,7 @@ import {
   useAnalysis,
   useAtomSources,
   useAtoms,
+  useCancelAnalysis,
   useParseRequirements,
   useUnits,
 } from "@/hooks/useAnalysis"
@@ -34,6 +35,7 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
   const parsing = isParsing(analysis)
   const busy = analysis?.status === "running"
   const parseMutation = useParseRequirements()
+  const cancelMutation = useCancelAnalysis()
   const queryClient = useQueryClient()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
@@ -131,6 +133,14 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
     })
   }
 
+  const cancel = () => {
+    cancelMutation.mutate(analysisId, {
+      onSuccess: () => showSuccessToast("已请求停止解析"),
+      onError: (error) =>
+        showErrorToast(error instanceof Error ? error.message : "停止失败"),
+    })
+  }
+
   const openCreate = () => {
     setEditing(null)
     setFormOpen(true)
@@ -147,6 +157,17 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
             </p>
           </div>
           <div className="flex gap-2">
+            {parsing && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={cancel}
+                disabled={cancelMutation.isPending}
+              >
+                <Square className="size-4" />
+                {cancelMutation.isPending ? "停止中..." : "停止解析"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
