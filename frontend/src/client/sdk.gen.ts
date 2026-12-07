@@ -2,7 +2,7 @@
 
 import { type Client, formDataBodySerializer, type Options as Options2, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { analysesCreateAnalysisData, analysesCreateAnalysisErrors, analysesCreateAnalysisResponses, analysesCreateSampleAnalysisData, analysesCreateSampleAnalysisResponses, analysesDeleteAnalysisData, analysesDeleteAnalysisErrors, analysesDeleteAnalysisResponses, analysesExportAnalysisData, analysesExportAnalysisErrors, analysesExportAnalysisResponses, analysesGetAnalysisData, analysesGetAnalysisErrors, analysesGetAnalysisResponses, analysesListAnalysesData, analysesListAnalysesErrors, analysesListAnalysesResponses, analysesListAtomsData, analysesListAtomsErrors, analysesListAtomSourcesData, analysesListAtomSourcesErrors, analysesListAtomSourcesResponses, analysesListAtomsResponses, analysesListDocumentsData, analysesListDocumentsErrors, analysesListDocumentsResponses, analysesListElementsData, analysesListElementsErrors, analysesListElementsResponses, analysesListFindingsData, analysesListFindingsErrors, analysesListFindingsResponses, analysesListMappingsData, analysesListMappingsErrors, analysesListMappingsResponses, analysesListParseDecisionsData, analysesListParseDecisionsErrors, analysesListParseDecisionsResponses, analysesListUnitsData, analysesListUnitsErrors, analysesListUnitsResponses, analysesParseAnalysisData, analysesParseAnalysisErrors, analysesParseAnalysisResponses, analysesRerunAnalysisData, analysesRerunAnalysisErrors, analysesRerunAnalysisResponses, analysesStartAnalysisData, analysesStartAnalysisErrors, analysesStartAnalysisResponses, analysesUpdateAnalysisConfigData, analysesUpdateAnalysisConfigErrors, analysesUpdateAnalysisConfigResponses, elementsCreateElementData, elementsCreateElementErrors, elementsCreateElementResponses, elementsDeleteElementData, elementsDeleteElementErrors, elementsDeleteElementResponses, elementsUpdateElementData, elementsUpdateElementErrors, elementsUpdateElementResponses, findingsUpdateFindingData, findingsUpdateFindingErrors, findingsUpdateFindingResponses, mappingsReviewMappingData, mappingsReviewMappingErrors, mappingsReviewMappingResponses, unitsCreateUnitData, unitsCreateUnitErrors, unitsCreateUnitResponses, unitsDeleteUnitData, unitsDeleteUnitErrors, unitsDeleteUnitResponses, unitsUpdateUnitData, unitsUpdateUnitErrors, unitsUpdateUnitResponses, utilsDependenciesData, utilsDependenciesResponses, utilsHealthCheckData, utilsHealthCheckResponses } from './types.gen';
+import type { analysesCancelAnalysisData, analysesCancelAnalysisErrors, analysesCancelAnalysisResponses, analysesCancelRunAnalysisData, analysesCancelRunAnalysisErrors, analysesCancelRunAnalysisResponses, analysesCreateAnalysisData, analysesCreateAnalysisErrors, analysesCreateAnalysisResponses, analysesCreateSampleAnalysisData, analysesCreateSampleAnalysisResponses, analysesDeleteAnalysisData, analysesDeleteAnalysisErrors, analysesDeleteAnalysisResponses, analysesExportAnalysisData, analysesExportAnalysisErrors, analysesExportAnalysisResponses, analysesGetAnalysisData, analysesGetAnalysisErrors, analysesGetAnalysisResponses, analysesListAnalysesData, analysesListAnalysesErrors, analysesListAnalysesResponses, analysesListAtomsData, analysesListAtomsErrors, analysesListAtomSourcesData, analysesListAtomSourcesErrors, analysesListAtomSourcesResponses, analysesListAtomsResponses, analysesListDocumentsData, analysesListDocumentsErrors, analysesListDocumentsResponses, analysesListElementsData, analysesListElementsErrors, analysesListElementsResponses, analysesListFindingsData, analysesListFindingsErrors, analysesListFindingsResponses, analysesListMappingsData, analysesListMappingsErrors, analysesListMappingsResponses, analysesListParseDecisionsData, analysesListParseDecisionsErrors, analysesListParseDecisionsResponses, analysesListUnitsData, analysesListUnitsErrors, analysesListUnitsResponses, analysesParseAnalysisData, analysesParseAnalysisErrors, analysesParseAnalysisResponses, analysesParseDesignData, analysesParseDesignErrors, analysesParseDesignResponses, analysesParseRequirementsData, analysesParseRequirementsErrors, analysesParseRequirementsResponses, analysesRerunAnalysisData, analysesRerunAnalysisErrors, analysesRerunAnalysisResponses, analysesStartAnalysisData, analysesStartAnalysisErrors, analysesStartAnalysisResponses, analysesUpdateAnalysisConfigData, analysesUpdateAnalysisConfigErrors, analysesUpdateAnalysisConfigResponses, elementsCreateElementData, elementsCreateElementErrors, elementsCreateElementResponses, elementsDeleteElementData, elementsDeleteElementErrors, elementsDeleteElementResponses, elementsUpdateElementData, elementsUpdateElementErrors, elementsUpdateElementResponses, findingsUpdateFindingData, findingsUpdateFindingErrors, findingsUpdateFindingResponses, mappingsReviewMappingData, mappingsReviewMappingErrors, mappingsReviewMappingResponses, projectsCreateProjectData, projectsCreateProjectErrors, projectsCreateProjectResponses, projectsDeleteProjectData, projectsDeleteProjectDocumentData, projectsDeleteProjectDocumentErrors, projectsDeleteProjectDocumentResponses, projectsDeleteProjectErrors, projectsDeleteProjectResponses, projectsGetProjectData, projectsGetProjectErrors, projectsGetProjectResponses, projectsListProjectAnalysesData, projectsListProjectAnalysesErrors, projectsListProjectAnalysesResponses, projectsListProjectDocumentsData, projectsListProjectDocumentsErrors, projectsListProjectDocumentsResponses, projectsListProjectsData, projectsListProjectsResponses, projectsParseProjectData, projectsParseProjectErrors, projectsParseProjectResponses, projectsUpdateProjectData, projectsUpdateProjectErrors, projectsUpdateProjectResponses, projectsUploadProjectDocumentData, projectsUploadProjectDocumentErrors, projectsUploadProjectDocumentResponses, unitsCreateUnitData, unitsCreateUnitErrors, unitsCreateUnitResponses, unitsDeleteUnitData, unitsDeleteUnitErrors, unitsDeleteUnitResponses, unitsUpdateUnitData, unitsUpdateUnitErrors, unitsUpdateUnitResponses, utilsDependenciesData, utilsDependenciesResponses, utilsHealthCheckData, utilsHealthCheckResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -122,12 +122,67 @@ export class AnalysesService {
     /**
      * Parse Analysis
      *
-     * 只解析文档结构，生成需求单元与设计要素。
+     * 在后台解析文档结构，生成需求单元与设计要素。
      */
     public static parseAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesParseAnalysisData, ThrowOnError>) {
         return (options.client ?? client).post<analysesParseAnalysisResponses, analysesParseAnalysisErrors, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/analyses/{analysis_id}/parse',
+            ...options
+        });
+    }
+    
+    /**
+     * Parse Requirements
+     *
+     * 在后台只重新解析需求单元与原子，保留设计要素。
+     */
+    public static parseRequirements<ThrowOnError extends boolean = true>(options: Options<analysesParseRequirementsData, ThrowOnError>) {
+        return (options.client ?? client).post<analysesParseRequirementsResponses, analysesParseRequirementsErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/parse/requirements',
+            ...options
+        });
+    }
+    
+    /**
+     * Parse Design
+     *
+     * 在后台只重新解析设计要素，保留需求单元与原子。
+     */
+    public static parseDesign<ThrowOnError extends boolean = true>(options: Options<analysesParseDesignData, ThrowOnError>) {
+        return (options.client ?? client).post<analysesParseDesignResponses, analysesParseDesignErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/parse/design',
+            ...options
+        });
+    }
+    
+    /**
+     * Cancel Analysis
+     *
+     * 请求停止正在执行的解析。
+     */
+    public static cancelAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesCancelAnalysisData, ThrowOnError>) {
+        return (options.client ?? client).post<analysesCancelAnalysisResponses, analysesCancelAnalysisErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/cancel',
+            ...options
+        });
+    }
+    
+    /**
+     * Cancel Run Analysis
+     *
+     * 请求停止正在执行的一致性分析。
+     *
+     * 协作式停止：只写停止标记，由流水线在下一次检查点退出并恢复上一次的结果。
+     * 结构解析运行中不适用（解析用 /cancel）。
+     */
+    public static cancelRunAnalysis<ThrowOnError extends boolean = true>(options: Options<analysesCancelRunAnalysisData, ThrowOnError>) {
+        return (options.client ?? client).post<analysesCancelRunAnalysisResponses, analysesCancelRunAnalysisErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/analyses/{analysis_id}/cancel/run',
             ...options
         });
     }
@@ -352,6 +407,155 @@ export class ElementsService {
         return (options.client ?? client).patch<elementsUpdateElementResponses, elementsUpdateElementErrors, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/analyses/{analysis_id}/elements/{element_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
+export class ProjectsService {
+    /**
+     * List Projects
+     *
+     * 列出项目及其统计。
+     */
+    public static listProjects<ThrowOnError extends boolean = true>(options?: Options<projectsListProjectsData, ThrowOnError>) {
+        return (options?.client ?? client).get<projectsListProjectsResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects',
+            ...options
+        });
+    }
+    
+    /**
+     * Create Project
+     *
+     * 创建项目。
+     */
+    public static createProject<ThrowOnError extends boolean = true>(options: Options<projectsCreateProjectData, ThrowOnError>) {
+        return (options.client ?? client).post<projectsCreateProjectResponses, projectsCreateProjectErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Project
+     *
+     * 删除项目；历史分析保留，归属置空。
+     */
+    public static deleteProject<ThrowOnError extends boolean = true>(options: Options<projectsDeleteProjectData, ThrowOnError>) {
+        return (options.client ?? client).delete<projectsDeleteProjectResponses, projectsDeleteProjectErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Get Project
+     *
+     * 项目详情。
+     */
+    public static getProject<ThrowOnError extends boolean = true>(options: Options<projectsGetProjectData, ThrowOnError>) {
+        return (options.client ?? client).get<projectsGetProjectResponses, projectsGetProjectErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Project
+     *
+     * 改名或改说明。
+     */
+    public static updateProject<ThrowOnError extends boolean = true>(options: Options<projectsUpdateProjectData, ThrowOnError>) {
+        return (options.client ?? client).patch<projectsUpdateProjectResponses, projectsUpdateProjectErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * List Project Documents
+     *
+     * 项目文档列表。
+     */
+    public static listProjectDocuments<ThrowOnError extends boolean = true>(options: Options<projectsListProjectDocumentsData, ThrowOnError>) {
+        return (options.client ?? client).get<projectsListProjectDocumentsResponses, projectsListProjectDocumentsErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}/documents',
+            ...options
+        });
+    }
+    
+    /**
+     * Upload Project Document
+     *
+     * 上传项目文档：上传一次，供该项目下多次解析复用。
+     */
+    public static uploadProjectDocument<ThrowOnError extends boolean = true>(options: Options<projectsUploadProjectDocumentData, ThrowOnError>) {
+        return (options.client ?? client).post<projectsUploadProjectDocumentResponses, projectsUploadProjectDocumentErrors, ThrowOnError>({
+            ...formDataBodySerializer,
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}/documents',
+            ...options,
+            headers: {
+                'Content-Type': null,
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Project Document
+     *
+     * 删除项目文档，同时删掉磁盘文件。
+     */
+    public static deleteProjectDocument<ThrowOnError extends boolean = true>(options: Options<projectsDeleteProjectDocumentData, ThrowOnError>) {
+        return (options.client ?? client).delete<projectsDeleteProjectDocumentResponses, projectsDeleteProjectDocumentErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}/documents/{document_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * List Project Analyses
+     *
+     * 项目下的解析历史。
+     */
+    public static listProjectAnalyses<ThrowOnError extends boolean = true>(options: Options<projectsListProjectAnalysesData, ThrowOnError>) {
+        return (options.client ?? client).get<projectsListProjectAnalysesResponses, projectsListProjectAnalysesErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}/analyses',
+            ...options
+        });
+    }
+    
+    /**
+     * Parse Project
+     *
+     * 从项目文档发起解析：复制文档进分析目录，后台跑解析流水线。
+     */
+    public static parseProject<ThrowOnError extends boolean = true>(options: Options<projectsParseProjectData, ThrowOnError>) {
+        return (options.client ?? client).post<projectsParseProjectResponses, projectsParseProjectErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/projects/{project_id}/parse',
             ...options,
             headers: {
                 'Content-Type': 'application/json',

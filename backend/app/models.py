@@ -3,6 +3,8 @@
 一次分析（analysis）是根记录，其余表都通过 analysis_id 挂在它下面，删除分析时级联清理。
 表之间的依赖关系：
 
+    project 1 ──< project_document      项目素材：上传一次、多次解析复用
+    project 1 ──< analysis              归属项目的分析
     analysis 1 ──< document              上传的两份源文档（需求 + 设计）
     analysis 1 ──< parse_decision        每个候选块的判定结果（解析审计）
     analysis 1 ──< requirement_unit      需求单元（可追溯容器）
@@ -17,7 +19,7 @@
 
     llm_cache                            独立缓存表，不依赖 analysis
 
-读表顺序建议：analysis → document → parse_decision → requirement_unit →
+读表顺序建议：project → analysis → document → parse_decision → requirement_unit →
 atomic_requirement → atom_source → design_element → mapping → finding。
 """
 
@@ -37,6 +39,41 @@ from app.core.config import settings
 def utcnow() -> datetime:
     """返回当前 UTC 时间。"""
     return datetime.now(UTC)
+
+
+class Project(SQLModel, table=True):
+    """项目：文档素材与多次解析的容器。
+
+    文档存项目里（project_document），发起解析时复制一份进分析目录；
+    每次解析生成一条 analysis，通过 project_id 归属到项目。
+    """
+
+    __tablename__ = "project"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str = Field(max_length=255, unique=True)
+    description: str | None = Field(default=None, max_length=2000)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ProjectDocument(SQLModel, table=True):
+    """项目素材：上传一次，供该项目下多次解析复用。"""
+
+    __tablename__ = "project_document"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        foreign_key="project.id", ondelete="CASCADE", index=True
+    )
+    role: str = Field(max_length=16)  # requirements 或 design
+    filename: str = Field(max_length=512)
+    stored_path: str = Field(max_length=1024)
+    sha256: str = Field(max_length=64)
+    size: int = Field(default=0)
+    version_hint: str | None = Field(default=None, max_length=64)
+    warnings: list[str] = Field(default_factory=list, sa_type=JSON)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class Analysis(SQLModel, table=True):
@@ -68,6 +105,11 @@ class Analysis(SQLModel, table=True):
     # 复检：指向被复检的上一次分析；被删除时置空
     previous_id: uuid.UUID | None = Field(
         default=None, foreign_key="analysis.id", ondelete="SET NULL"
+    )
+
+    # 归属项目；项目被删除时置空，历史分析不丢
+    project_id: uuid.UUID | None = Field(
+        default=None, foreign_key="project.id", ondelete="SET NULL", index=True
     )
 
     stats: dict[str, Any] = Field(default_factory=dict, sa_type=JSON)  # 覆盖率等指标

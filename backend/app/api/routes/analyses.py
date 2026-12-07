@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
@@ -34,6 +32,7 @@ from app.models import (
     ParseDecision,
     RequirementUnit,
 )
+from app.services.analysis_creation import create_analysis_with_documents
 from app.services.docx_reader import iter_blocks
 from app.services.exporters import render_csv, render_markdown, safe_filename
 from app.services.pipeline import (
@@ -45,14 +44,7 @@ from app.services.pipeline import (
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
-VERSION_RE = re.compile(r"V(\d+(?:\.\d+)+)", re.IGNORECASE)
 SOURCE_VALUES = {"all", "tables", "paragraphs", "images"}
-
-
-def _version_hint(filename: str) -> str | None:
-    """从文件名提取版本号。"""
-    match = VERSION_RE.search(filename)
-    return f"V{match.group(1)}" if match else None
 
 
 def _page_range(role: str) -> tuple[int, int | None]:
@@ -67,69 +59,6 @@ def _page_range(role: str) -> tuple[int, int | None]:
         settings.DESIGN_PAGE_END or None,
     )
 
-
-def _parse_document(
-    role: str,
-    filename: str,
-    content: bytes,
-    analysis_id: uuid.UUID,
-) -> tuple[AnalysisDocument, dict[str, Any]]:
-    """保存文档并做结构解析。"""
-    if not filename.lower().endswith(".docx"):
-        raise HTTPException(status_code=400, detail=f"{role} 必须是 .docx")
-    if not content:
-        raise HTTPException(status_code=400, detail=f"{role} 文件为空")
-
-    target_dir = settings.DATA_DIR / "uploads" / str(analysis_id)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / f"{role}.docx"
-    target.write_bytes(content)
-
-    page_start, page_end = _page_range(role)
-    try:
-        blocks = list(
-            iter_blocks(
-                target,
-                page_start=page_start,
-                page_end=page_end,
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=400,
-            detail=f"{role} 文档解析失败：{exc}",
-        ) from exc
-
-    kinds = Counter(block.kind.value for block in blocks)
-    pages = max((block.page for block in blocks), default=0)
-    warnings: list[str] = []
-    if not blocks:
-        warnings.append("页范围内没有解析到结构块")
-
-    document = AnalysisDocument(
-        analysis_id=analysis_id,
-        role=role,
-        filename=filename,
-        stored_path=str(target),
-        sha256=hashlib.sha256(content).hexdigest(),
-        size=len(content),
-        version_hint=_version_hint(filename),
-        warnings=warnings,
-    )
-    stats = {
-        "role": role,
-        "filename": filename,
-        "blocks": len(blocks),
-        "tables": kinds.get("table", 0),
-        "paragraphs": kinds.get("paragraph", 0),
-        "images": kinds.get("image", 0),
-        "pages": pages,
-        "page_start": page_start,
-        "page_end": page_end,
-        "source": "all",
-        "warnings": warnings,
-    }
-    return document, stats
 
 
 def _filter_blocks(blocks, source: str):
@@ -217,42 +146,10 @@ def _create_analysis(
     files: list[tuple[str, str, bytes]],
 ) -> Analysis:
     """创建分析并保存两份文档。"""
-    analysis = Analysis(
-        title=title.strip() or "未命名分析",
-        status="parsed",
-        profile="generic",
-        llm_enabled=settings.llm_enabled,
-        model=settings.LLM_MODEL if settings.llm_enabled else None,
-        embedding_model=(
-            settings.EMBEDDING_MODEL
-            if settings.embedding_enabled
-            else None
-        ),
-        embedding_dim=settings.EMBEDDING_DIM,
-    )
-    session.add(analysis)
-    session.flush()
-
-    document_stats: list[dict[str, Any]] = []
-    for role, filename, content in files:
-        document, stats = _parse_document(
-            role,
-            filename,
-            content,
-            analysis.id,
-        )
-        session.add(document)
-        document_stats.append(stats)
-
-    analysis.stats = {
-        "documents": document_stats,
-        "total_blocks": sum(item["blocks"] for item in document_stats),
-        "total_tables": sum(item["tables"] for item in document_stats),
-    }
-    session.add(analysis)
-    session.commit()
-    session.refresh(analysis)
-    return analysis
+    try:
+        return create_analysis_with_documents(session, title, files)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("", response_model=Analysis)

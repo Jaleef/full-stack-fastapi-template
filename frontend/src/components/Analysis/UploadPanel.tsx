@@ -18,7 +18,7 @@ interface UploadPanelProps {
   onCreated?: (analysis: Analysis) => void
 }
 
-interface DropZoneProps {
+export interface DropZoneProps {
   label: string
   hint: string
   file: File | null
@@ -32,7 +32,13 @@ function formatSize(size: number): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
-function DropZone({ label, hint, file, onFile, disabled }: DropZoneProps) {
+export function DropZone({
+  label,
+  hint,
+  file,
+  onFile,
+  disabled,
+}: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const { showErrorToast } = useCustomToast()

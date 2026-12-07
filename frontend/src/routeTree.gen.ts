@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
+import { Route as LayoutProjectsRouteImport } from './routes/_layout/projects'
 import { Route as LayoutAnalysisAnalysisIdRouteImport } from './routes/_layout/analysis.$analysisId'
+import { Route as LayoutProjectsProjectIdRouteImport } from './routes/_layout/projects.$projectId'
 import { Route as LayoutAnalysisAnalysisIdIndexRouteImport } from './routes/_layout/analysis.$analysisId.index'
 import { Route as LayoutAnalysisAnalysisIdConsistencyRouteImport } from './routes/_layout/analysis.$analysisId.consistency'
 import { Route as LayoutAnalysisAnalysisIdDesignRouteImport } from './routes/_layout/analysis.$analysisId.design'
@@ -27,12 +29,22 @@ const LayoutIndexRoute = LayoutIndexRouteImport.update({
   path: '/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutProjectsRoute = LayoutProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutAnalysisAnalysisIdRoute =
   LayoutAnalysisAnalysisIdRouteImport.update({
     id: '/analysis/$analysisId',
     path: '/analysis/$analysisId',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutProjectsProjectIdRoute = LayoutProjectsProjectIdRouteImport.update({
+  id: '/$projectId',
+  path: '/$projectId',
+  getParentRoute: () => LayoutProjectsRoute,
+} as any)
 const LayoutAnalysisAnalysisIdIndexRoute =
   LayoutAnalysisAnalysisIdIndexRouteImport.update({
     id: '/',
@@ -66,7 +78,9 @@ const LayoutAnalysisAnalysisIdRequirementsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
+  '/projects': typeof LayoutProjectsRouteWithChildren
   '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
+  '/projects/$projectId': typeof LayoutProjectsProjectIdRoute
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -74,7 +88,9 @@ export interface FileRoutesByFullPath {
   '/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
 export interface FileRoutesByTo {
+  '/projects': typeof LayoutProjectsRouteWithChildren
   '/': typeof LayoutIndexRoute
+  '/projects/$projectId': typeof LayoutProjectsProjectIdRoute
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -84,8 +100,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_layout': typeof LayoutRouteWithChildren
+  '/_layout/projects': typeof LayoutProjectsRouteWithChildren
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
+  '/_layout/projects/$projectId': typeof LayoutProjectsProjectIdRoute
   '/_layout/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/_layout/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/_layout/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -96,7 +114,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/projects'
     | '/analysis/$analysisId'
+    | '/projects/$projectId'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
     | '/analysis/$analysisId/report'
@@ -104,7 +124,9 @@ export interface FileRouteTypes {
     | '/analysis/$analysisId/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/projects'
     | '/'
+    | '/projects/$projectId'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
     | '/analysis/$analysisId/report'
@@ -113,8 +135,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_layout'
+    | '/_layout/projects'
     | '/_layout/'
     | '/_layout/analysis/$analysisId'
+    | '/_layout/projects/$projectId'
     | '/_layout/analysis/$analysisId/consistency'
     | '/_layout/analysis/$analysisId/design'
     | '/_layout/analysis/$analysisId/report'
@@ -142,12 +166,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/projects': {
+      id: '/_layout/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof LayoutProjectsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/analysis/$analysisId': {
       id: '/_layout/analysis/$analysisId'
       path: '/analysis/$analysisId'
       fullPath: '/analysis/$analysisId'
       preLoaderRoute: typeof LayoutAnalysisAnalysisIdRouteImport
       parentRoute: typeof LayoutRoute
+    }
+    '/_layout/projects/$projectId': {
+      id: '/_layout/projects/$projectId'
+      path: '/$projectId'
+      fullPath: '/projects/$projectId'
+      preLoaderRoute: typeof LayoutProjectsProjectIdRouteImport
+      parentRoute: typeof LayoutProjectsRoute
     }
     '/_layout/analysis/$analysisId/': {
       id: '/_layout/analysis/$analysisId/'
@@ -187,6 +225,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface LayoutProjectsRouteChildren {
+  LayoutProjectsProjectIdRoute: typeof LayoutProjectsProjectIdRoute
+}
+
+const LayoutProjectsRouteChildren: LayoutProjectsRouteChildren = {
+  LayoutProjectsProjectIdRoute: LayoutProjectsProjectIdRoute,
+}
+
+const LayoutProjectsRouteWithChildren = LayoutProjectsRoute._addFileChildren(
+  LayoutProjectsRouteChildren,
+)
+
 interface LayoutAnalysisAnalysisIdRouteChildren {
   LayoutAnalysisAnalysisIdConsistencyRoute: typeof LayoutAnalysisAnalysisIdConsistencyRoute
   LayoutAnalysisAnalysisIdDesignRoute: typeof LayoutAnalysisAnalysisIdDesignRoute
@@ -212,11 +262,13 @@ const LayoutAnalysisAnalysisIdRouteWithChildren =
   )
 
 interface LayoutRouteChildren {
+  LayoutProjectsRoute: typeof LayoutProjectsRouteWithChildren
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutAnalysisAnalysisIdRoute: typeof LayoutAnalysisAnalysisIdRouteWithChildren
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
+  LayoutProjectsRoute: LayoutProjectsRouteWithChildren,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutAnalysisAnalysisIdRoute: LayoutAnalysisAnalysisIdRouteWithChildren,
 }

@@ -30,6 +30,8 @@ from app.services.llm import (
 
 # 清表顺序无关紧要，CASCADE 会处理外键
 APP_TABLES = (
+    "project",
+    "project_document",
     "analysis",
     "document",
     "parse_decision",

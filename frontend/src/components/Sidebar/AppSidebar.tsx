@@ -2,8 +2,9 @@ import { useRouterState } from "@tanstack/react-router"
 import {
   Download,
   FileSearch,
-  LayoutDashboard,
+  FolderKanban,
   Layers,
+  LayoutDashboard,
   ListChecks,
 } from "lucide-react"
 
@@ -28,6 +29,7 @@ function useAnalysisId(): string | null {
 export function AppSidebar() {
   const analysisId = useAnalysisId()
   const items: Item[] = [
+    { icon: FolderKanban, title: "项目管理", path: "/projects" },
     { icon: LayoutDashboard, title: "工作台", path: "/" },
     ...(analysisId
       ? [

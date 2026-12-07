@@ -68,6 +68,10 @@ export type Analysis = {
      */
     previous_id?: string | null;
     /**
+     * Project Id
+     */
+    project_id?: string | null;
+    /**
      * Stats
      */
     stats?: {
@@ -312,6 +316,20 @@ export type Body_analyses_create_analysis = {
      * Title
      */
     title?: string;
+};
+
+/**
+ * Body_projects-upload_project_document
+ */
+export type Body_projects_upload_project_document = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Role
+     */
+    role: string;
 };
 
 /**
@@ -814,6 +832,177 @@ export type ParseDecision = {
 };
 
 /**
+ * Project
+ *
+ * 项目：文档素材与多次解析的容器。
+ *
+ * 文档存项目里（project_document），发起解析时复制一份进分析目录；
+ * 每次解析生成一条 analysis，通过 project_id 归属到项目。
+ */
+export type Project = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Created At
+     */
+    created_at?: string;
+    /**
+     * Updated At
+     */
+    updated_at?: string;
+};
+
+/**
+ * ProjectCreate
+ *
+ * 创建项目。
+ */
+export type ProjectCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+};
+
+/**
+ * ProjectDocument
+ *
+ * 项目素材：上传一次，供该项目下多次解析复用。
+ */
+export type ProjectDocument = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Project Id
+     */
+    project_id: string;
+    /**
+     * Role
+     */
+    role: string;
+    /**
+     * Filename
+     */
+    filename: string;
+    /**
+     * Stored Path
+     */
+    stored_path: string;
+    /**
+     * Sha256
+     */
+    sha256: string;
+    /**
+     * Size
+     */
+    size?: number;
+    /**
+     * Version Hint
+     */
+    version_hint?: string | null;
+    /**
+     * Warnings
+     */
+    warnings?: Array<string>;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * ProjectParseRequest
+ *
+ * 从项目文档发起解析。
+ */
+export type ProjectParseRequest = {
+    /**
+     * Requirements Document Id
+     */
+    requirements_document_id: string;
+    /**
+     * Design Document Id
+     */
+    design_document_id: string;
+    /**
+     * Title
+     */
+    title?: string;
+};
+
+/**
+ * ProjectSummary
+ *
+ * 项目列表项：附带统计。
+ */
+export type ProjectSummary = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Document Count
+     */
+    document_count?: number;
+    /**
+     * Analysis Count
+     */
+    analysis_count?: number;
+    /**
+     * Last Status
+     */
+    last_status?: string | null;
+};
+
+/**
+ * ProjectUpdate
+ *
+ * 修改项目。
+ */
+export type ProjectUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+};
+
+/**
  * RequirementUnit
  *
  * 需求单元：从需求文档抽出的可追溯容器。
@@ -1249,6 +1438,126 @@ export type analysesParseAnalysisResponses = {
 };
 
 export type analysesParseAnalysisResponse = analysesParseAnalysisResponses[keyof analysesParseAnalysisResponses];
+
+export type analysesParseRequirementsData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/parse/requirements';
+};
+
+export type analysesParseRequirementsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesParseRequirementsError = analysesParseRequirementsErrors[keyof analysesParseRequirementsErrors];
+
+export type analysesParseRequirementsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type analysesParseRequirementsResponse = analysesParseRequirementsResponses[keyof analysesParseRequirementsResponses];
+
+export type analysesParseDesignData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/parse/design';
+};
+
+export type analysesParseDesignErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesParseDesignError = analysesParseDesignErrors[keyof analysesParseDesignErrors];
+
+export type analysesParseDesignResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type analysesParseDesignResponse = analysesParseDesignResponses[keyof analysesParseDesignResponses];
+
+export type analysesCancelAnalysisData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/cancel';
+};
+
+export type analysesCancelAnalysisErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesCancelAnalysisError = analysesCancelAnalysisErrors[keyof analysesCancelAnalysisErrors];
+
+export type analysesCancelAnalysisResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type analysesCancelAnalysisResponse = analysesCancelAnalysisResponses[keyof analysesCancelAnalysisResponses];
+
+export type analysesCancelRunAnalysisData = {
+    body?: never;
+    path: {
+        /**
+         * Analysis Id
+         */
+        analysis_id: string;
+    };
+    query?: never;
+    url: '/api/v1/analyses/{analysis_id}/cancel/run';
+};
+
+export type analysesCancelRunAnalysisErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analysesCancelRunAnalysisError = analysesCancelRunAnalysisErrors[keyof analysesCancelRunAnalysisErrors];
+
+export type analysesCancelRunAnalysisResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type analysesCancelRunAnalysisResponse = analysesCancelRunAnalysisResponses[keyof analysesCancelRunAnalysisResponses];
 
 export type analysesStartAnalysisData = {
     body?: never;
@@ -1720,6 +2029,305 @@ export type analysesExportAnalysisResponses = {
      */
     200: unknown;
 };
+
+export type projectsListProjectsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/projects';
+};
+
+export type projectsListProjectsResponses = {
+    /**
+     * Response Projects-List Projects
+     *
+     * Successful Response
+     */
+    200: Array<ProjectSummary>;
+};
+
+export type projectsListProjectsResponse = projectsListProjectsResponses[keyof projectsListProjectsResponses];
+
+export type projectsCreateProjectData = {
+    body: ProjectCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/projects';
+};
+
+export type projectsCreateProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsCreateProjectError = projectsCreateProjectErrors[keyof projectsCreateProjectErrors];
+
+export type projectsCreateProjectResponses = {
+    /**
+     * Successful Response
+     */
+    200: Project;
+};
+
+export type projectsCreateProjectResponse = projectsCreateProjectResponses[keyof projectsCreateProjectResponses];
+
+export type projectsDeleteProjectData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}';
+};
+
+export type projectsDeleteProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsDeleteProjectError = projectsDeleteProjectErrors[keyof projectsDeleteProjectErrors];
+
+export type projectsDeleteProjectResponses = {
+    /**
+     * Response Projects-Delete Project
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type projectsDeleteProjectResponse = projectsDeleteProjectResponses[keyof projectsDeleteProjectResponses];
+
+export type projectsGetProjectData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}';
+};
+
+export type projectsGetProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsGetProjectError = projectsGetProjectErrors[keyof projectsGetProjectErrors];
+
+export type projectsGetProjectResponses = {
+    /**
+     * Successful Response
+     */
+    200: Project;
+};
+
+export type projectsGetProjectResponse = projectsGetProjectResponses[keyof projectsGetProjectResponses];
+
+export type projectsUpdateProjectData = {
+    body: ProjectUpdate;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}';
+};
+
+export type projectsUpdateProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsUpdateProjectError = projectsUpdateProjectErrors[keyof projectsUpdateProjectErrors];
+
+export type projectsUpdateProjectResponses = {
+    /**
+     * Successful Response
+     */
+    200: Project;
+};
+
+export type projectsUpdateProjectResponse = projectsUpdateProjectResponses[keyof projectsUpdateProjectResponses];
+
+export type projectsListProjectDocumentsData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}/documents';
+};
+
+export type projectsListProjectDocumentsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsListProjectDocumentsError = projectsListProjectDocumentsErrors[keyof projectsListProjectDocumentsErrors];
+
+export type projectsListProjectDocumentsResponses = {
+    /**
+     * Response Projects-List Project Documents
+     *
+     * Successful Response
+     */
+    200: Array<ProjectDocument>;
+};
+
+export type projectsListProjectDocumentsResponse = projectsListProjectDocumentsResponses[keyof projectsListProjectDocumentsResponses];
+
+export type projectsUploadProjectDocumentData = {
+    body: Body_projects_upload_project_document;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}/documents';
+};
+
+export type projectsUploadProjectDocumentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsUploadProjectDocumentError = projectsUploadProjectDocumentErrors[keyof projectsUploadProjectDocumentErrors];
+
+export type projectsUploadProjectDocumentResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProjectDocument;
+};
+
+export type projectsUploadProjectDocumentResponse = projectsUploadProjectDocumentResponses[keyof projectsUploadProjectDocumentResponses];
+
+export type projectsDeleteProjectDocumentData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+        /**
+         * Document Id
+         */
+        document_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}/documents/{document_id}';
+};
+
+export type projectsDeleteProjectDocumentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsDeleteProjectDocumentError = projectsDeleteProjectDocumentErrors[keyof projectsDeleteProjectDocumentErrors];
+
+export type projectsDeleteProjectDocumentResponses = {
+    /**
+     * Response Projects-Delete Project Document
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type projectsDeleteProjectDocumentResponse = projectsDeleteProjectDocumentResponses[keyof projectsDeleteProjectDocumentResponses];
+
+export type projectsListProjectAnalysesData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}/analyses';
+};
+
+export type projectsListProjectAnalysesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsListProjectAnalysesError = projectsListProjectAnalysesErrors[keyof projectsListProjectAnalysesErrors];
+
+export type projectsListProjectAnalysesResponses = {
+    /**
+     * Response Projects-List Project Analyses
+     *
+     * Successful Response
+     */
+    200: Array<Analysis>;
+};
+
+export type projectsListProjectAnalysesResponse = projectsListProjectAnalysesResponses[keyof projectsListProjectAnalysesResponses];
+
+export type projectsParseProjectData = {
+    body: ProjectParseRequest;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/v1/projects/{project_id}/parse';
+};
+
+export type projectsParseProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type projectsParseProjectError = projectsParseProjectErrors[keyof projectsParseProjectErrors];
+
+export type projectsParseProjectResponses = {
+    /**
+     * Successful Response
+     */
+    200: Analysis;
+};
+
+export type projectsParseProjectResponse = projectsParseProjectResponses[keyof projectsParseProjectResponses];
 
 export type unitsDeleteUnitData = {
     body?: never;
