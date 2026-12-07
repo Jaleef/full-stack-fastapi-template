@@ -1,4 +1,4 @@
-import { Link, Outlet, createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link, Outlet } from "@tanstack/react-router"
 import { ArrowLeft, Loader2 } from "lucide-react"
 
 import { AnalysisProgress } from "@/components/Analysis/AnalysisProgress"

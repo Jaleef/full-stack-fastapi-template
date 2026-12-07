@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { Play, Settings } from "lucide-react"
+import { ArrowLeft, Layers, Play, Settings } from "lucide-react"
 import { useState } from "react"
 
 import { ProjectDocumentPanel } from "@/components/Projects/ProjectDocumentPanel"
@@ -30,28 +30,40 @@ const STATUS_LABELS: Record<string, string> = {
 export function ProjectDetail({ projectId }: ProjectDetailProps) {
   const { data: project } = useProject(projectId)
   const { data: documents = [] } = useProjectDocuments(projectId)
-  const { data: analyses = [] } = useProjectAnalyses(projectId)
+  const { data: analyses = [], isLoading: analysesLoading } =
+    useProjectAnalyses(projectId)
   const navigate = useNavigate()
   const { showSuccessToast } = useCustomToast()
   const [parseOpen, setParseOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   if (!project) {
-    return <p className="text-sm text-muted-foreground">加载项目中...</p>
+    return <p className="text-sm text-muted-foreground">加载项目工作台...</p>
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate({ to: "/projects" })}
+          >
+            <ArrowLeft className="size-4" />
+            返回项目管理
+          </Button>
+          <p className="mt-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <Layers className="size-3.5" />
+            项目工作台
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
             {project.name}
           </h1>
-          {project.description && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {project.description}
-            </p>
-          )}
+          <p className="mt-1 text-sm text-muted-foreground">
+            在这里上传文档、选择文档发起解析，并查看本项目的历次解析。
+          </p>
         </div>
         <div className="flex gap-2">
           <Button type="button" onClick={() => setParseOpen(true)}>
@@ -74,10 +86,18 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">解析历史</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              本项目发起过的每一次解析，点进去看需求单元与设计要素。
+            </p>
           </CardHeader>
           <CardContent className="space-y-2">
-            {analyses.length === 0 && (
-              <p className="text-sm text-muted-foreground">还没有解析记录。</p>
+            {analysesLoading && (
+              <p className="text-sm text-muted-foreground">加载解析历史...</p>
+            )}
+            {!analysesLoading && analyses.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                还没有解析记录。上传文档后点“开始解析”。
+              </p>
             )}
             {analyses.map((analysis) => (
               <button

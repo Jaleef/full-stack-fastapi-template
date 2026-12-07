@@ -1,21 +1,9 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
-
-import { ProjectList } from "@/components/Projects/ProjectList"
+import { createFileRoute, Outlet } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/_layout/projects")({
-  component: ProjectsRoute,
-  head: () => ({
-    meta: [{ title: "项目管理" }],
-  }),
+  component: ProjectsLayoutRoute,
 })
 
-function ProjectsRoute() {
-  const navigate = useNavigate()
-  return (
-    <ProjectList
-      onOpen={(projectId) =>
-        navigate({ to: "/projects/$projectId", params: { projectId } })
-      }
-    />
-  )
+function ProjectsLayoutRoute() {
+  return <Outlet />
 }

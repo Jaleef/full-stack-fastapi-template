@@ -142,7 +142,11 @@ function ConsistencyPage() {
   const status = analysis.status ?? "parsed"
   const dirty = Boolean(analysis.stats?.dirty)
   const documents = documentStats(analysis)
-  const canStart = status !== "running" && units.length > 0 && atoms.length > 0 && elements.length > 0
+  const canStart =
+    status !== "running" &&
+    units.length > 0 &&
+    atoms.length > 0 &&
+    elements.length > 0
   // 启动时旧结果缓存已被丢弃：等本次运行的结果取回再渲染，避免闪回上一轮数据。
   const resultsLoading = mappingsQuery.isLoading
   const stopRequested = Boolean(analysis.stats?.cancel_requested)
@@ -244,7 +248,9 @@ function ConsistencyPage() {
             disabled={cancelMutation.isPending || stopRequested}
           >
             <Square className="size-4" />
-            {cancelMutation.isPending || stopRequested ? "正在停止..." : "停止分析"}
+            {cancelMutation.isPending || stopRequested
+              ? "正在停止..."
+              : "停止分析"}
           </Button>
         )}
         {status === "running" && (

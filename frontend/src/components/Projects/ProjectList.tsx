@@ -144,6 +144,18 @@ export function ProjectList({ onOpen }: ProjectListProps) {
                   {STATUS_LABELS[project.last_status] ?? project.last_status}
                 </p>
               )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onOpen(project.id)
+                }}
+              >
+                进入工作台
+              </Button>
             </CardContent>
           </Card>
         ))}

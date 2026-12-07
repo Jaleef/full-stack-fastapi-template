@@ -1,14 +1,9 @@
-import { Link, createFileRoute } from "@tanstack/react-router"
-import { FileSpreadsheet, FileText, ListChecks, Layers } from "lucide-react"
+import { createFileRoute, Link } from "@tanstack/react-router"
+import { FileSpreadsheet, FileText, Layers, ListChecks } from "lucide-react"
 
 import { ExportMenu } from "@/components/Analysis/ExportMenu"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   useAnalysis,
   useElements,
@@ -38,7 +33,10 @@ function ReportPage() {
   }
   const severities = new Map<string, number>()
   for (const finding of findings) {
-    severities.set(finding.severity, (severities.get(finding.severity) ?? 0) + 1)
+    severities.set(
+      finding.severity,
+      (severities.get(finding.severity) ?? 0) + 1,
+    )
   }
 
   return (
@@ -58,11 +56,7 @@ function ReportPage() {
           <div className="grid gap-3 sm:grid-cols-4">
             <Summary label="需求单元" value={units.length} icon={ListChecks} />
             <Summary label="设计要素" value={elements.length} icon={Layers} />
-            <Summary
-              label="问题"
-              value={findings.length}
-              icon={FileText}
-            />
+            <Summary label="问题" value={findings.length} icon={FileText} />
             <Summary
               label="映射"
               value={mappings.length}

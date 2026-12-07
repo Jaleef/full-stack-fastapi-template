@@ -13,6 +13,7 @@ import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutProjectsRouteImport } from './routes/_layout/projects'
 import { Route as LayoutAnalysisAnalysisIdRouteImport } from './routes/_layout/analysis.$analysisId'
+import { Route as LayoutProjectsIndexRouteImport } from './routes/_layout/projects.index'
 import { Route as LayoutProjectsProjectIdRouteImport } from './routes/_layout/projects.$projectId'
 import { Route as LayoutAnalysisAnalysisIdIndexRouteImport } from './routes/_layout/analysis.$analysisId.index'
 import { Route as LayoutAnalysisAnalysisIdConsistencyRouteImport } from './routes/_layout/analysis.$analysisId.consistency'
@@ -40,6 +41,11 @@ const LayoutAnalysisAnalysisIdRoute =
     path: '/analysis/$analysisId',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutProjectsIndexRoute = LayoutProjectsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LayoutProjectsRoute,
+} as any)
 const LayoutProjectsProjectIdRoute = LayoutProjectsProjectIdRouteImport.update({
   id: '/$projectId',
   path: '/$projectId',
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/projects': typeof LayoutProjectsRouteWithChildren
   '/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
   '/projects/$projectId': typeof LayoutProjectsProjectIdRoute
+  '/projects/': typeof LayoutProjectsIndexRoute
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -88,9 +95,9 @@ export interface FileRoutesByFullPath {
   '/analysis/$analysisId/': typeof LayoutAnalysisAnalysisIdIndexRoute
 }
 export interface FileRoutesByTo {
-  '/projects': typeof LayoutProjectsRouteWithChildren
   '/': typeof LayoutIndexRoute
   '/projects/$projectId': typeof LayoutProjectsProjectIdRoute
+  '/projects': typeof LayoutProjectsIndexRoute
   '/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -104,6 +111,7 @@ export interface FileRoutesById {
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/analysis/$analysisId': typeof LayoutAnalysisAnalysisIdRouteWithChildren
   '/_layout/projects/$projectId': typeof LayoutProjectsProjectIdRoute
+  '/_layout/projects/': typeof LayoutProjectsIndexRoute
   '/_layout/analysis/$analysisId/consistency': typeof LayoutAnalysisAnalysisIdConsistencyRoute
   '/_layout/analysis/$analysisId/design': typeof LayoutAnalysisAnalysisIdDesignRoute
   '/_layout/analysis/$analysisId/report': typeof LayoutAnalysisAnalysisIdReportRoute
@@ -117,6 +125,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/analysis/$analysisId'
     | '/projects/$projectId'
+    | '/projects/'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
     | '/analysis/$analysisId/report'
@@ -124,9 +133,9 @@ export interface FileRouteTypes {
     | '/analysis/$analysisId/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/projects'
     | '/'
     | '/projects/$projectId'
+    | '/projects'
     | '/analysis/$analysisId/consistency'
     | '/analysis/$analysisId/design'
     | '/analysis/$analysisId/report'
@@ -139,6 +148,7 @@ export interface FileRouteTypes {
     | '/_layout/'
     | '/_layout/analysis/$analysisId'
     | '/_layout/projects/$projectId'
+    | '/_layout/projects/'
     | '/_layout/analysis/$analysisId/consistency'
     | '/_layout/analysis/$analysisId/design'
     | '/_layout/analysis/$analysisId/report'
@@ -179,6 +189,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/analysis/$analysisId'
       preLoaderRoute: typeof LayoutAnalysisAnalysisIdRouteImport
       parentRoute: typeof LayoutRoute
+    }
+    '/_layout/projects/': {
+      id: '/_layout/projects/'
+      path: '/'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof LayoutProjectsIndexRouteImport
+      parentRoute: typeof LayoutProjectsRoute
     }
     '/_layout/projects/$projectId': {
       id: '/_layout/projects/$projectId'
@@ -227,10 +244,12 @@ declare module '@tanstack/react-router' {
 
 interface LayoutProjectsRouteChildren {
   LayoutProjectsProjectIdRoute: typeof LayoutProjectsProjectIdRoute
+  LayoutProjectsIndexRoute: typeof LayoutProjectsIndexRoute
 }
 
 const LayoutProjectsRouteChildren: LayoutProjectsRouteChildren = {
   LayoutProjectsProjectIdRoute: LayoutProjectsProjectIdRoute,
+  LayoutProjectsIndexRoute: LayoutProjectsIndexRoute,
 }
 
 const LayoutProjectsRouteWithChildren = LayoutProjectsRoute._addFileChildren(
