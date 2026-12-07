@@ -7,6 +7,7 @@ import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete
@@ -314,6 +315,17 @@ _PARSE_RESTORE_ORDER = (
     ParseDecision,
 )
 
+
+def _missing_documents(session: Session, analysis_id: uuid.UUID) -> list[str]:
+    """返回磁盘上已丢失的源文档文件名。"""
+    rows = session.exec(
+        select(AnalysisDocument).where(
+            AnalysisDocument.analysis_id == analysis_id
+        )
+    ).all()
+    return [
+        row.filename for row in rows if not Path(row.stored_path).exists()
+    ]
 
 def _snapshot_parse_scope(
     session: Session,
@@ -1235,6 +1247,13 @@ def parse_structure(
 
     try:
         _check_cancelled(session, analysis_id, run_id)
+        # 源文档被删掉时先给出明确提示，别让 python-docx 抛英文的
+        # “Package not found” 混进流水线错误里
+        missing = _missing_documents(session, analysis_id)
+        if missing:
+            raise ValueError(
+                f"源文档已丢失：{'、'.join(missing)}，请重新上传后再解析"
+            )
         _update(session, analysis, 5, "clear")
         # 清理前先做快照：中途被取消时写回，页面继续展示原来的数据
         previous_results = _snapshot_parse_scope(session, analysis_id, scope)
@@ -1396,14 +1415,25 @@ def parse_structure(
         session.rollback()
         analysis = session.get(Analysis, analysis_id)
         if analysis is not None:
-            failed_stats = dict(analysis.stats or {})
-            failed_stats["parsing"] = False
-            analysis.stats = failed_stats
-            analysis.status = "failed"
-            analysis.stage = "failed"
-            analysis.error = str(exc)[:2000]
-            session.add(analysis)
-            session.commit()
+            current = dict(analysis.stats or {})
+            if current.get("parse_run_id") in (None, run_id):
+                # 解析失败：和停止一样把数据恢复成解析前的样子，
+                # 否则旧结果被清空后就再也找不回来了
+                if previous_results is not None:
+                    _restore_parse_scope(session, analysis_id, scope, previous_results)
+                    analysis = session.get(Analysis, analysis_id)
+                failed_stats = dict(previous_stats)
+                failed_stats["parsing"] = False
+                failed_stats["cancel_requested"] = False
+                failed_stats["cancelled"] = False
+                failed_stats["failed"] = True
+                analysis.stats = failed_stats
+                analysis.status = "failed"
+                analysis.stage = "failed"
+                analysis.error = str(exc)[:2000]
+                analysis.finished_at = datetime.now(UTC)
+                session.add(analysis)
+                session.commit()
         raise
 
 
@@ -1476,6 +1506,11 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
     previous_results = _snapshot_consistency_results(session, analysis_id)
 
     try:
+        missing = _missing_documents(session, analysis_id)
+        if missing:
+            raise ValueError(
+                f"源文档已丢失：{'、'.join(missing)}，请重新上传后再解析"
+            )
         _update(session, analysis, 5, "clear")
         _check_run_cancelled(session, analysis_id, run_id)
         _clear_consistency_results(session, analysis_id)
@@ -1617,11 +1652,23 @@ def run_pipeline(session: Session, analysis_id: uuid.UUID) -> Analysis:
         session.rollback()
         analysis = session.get(Analysis, analysis_id)
         if analysis is not None:
-            analysis.status = "failed"
-            analysis.stage = "failed"
-            analysis.error = str(exc)[:2000]
-            session.add(analysis)
-            session.commit()
+            stats = dict(analysis.stats or {})
+            if stats.get("run_id") in (None, run_id):
+                # 分析失败：把上一次的问题与映射写回，避免清空后找不回
+                _restore_consistency_results(session, analysis_id, previous_results)
+                analysis = session.get(Analysis, analysis_id)
+                stats = dict(analysis.stats or {})
+                stats["cancelled"] = False
+                stats["cancel_requested"] = False
+                stats["parsing"] = False
+                stats["failed"] = True
+                analysis.stats = stats
+                analysis.status = "failed"
+                analysis.stage = "failed"
+                analysis.error = str(exc)[:2000]
+                analysis.finished_at = datetime.now(UTC)
+                session.add(analysis)
+                session.commit()
         raise
 
 

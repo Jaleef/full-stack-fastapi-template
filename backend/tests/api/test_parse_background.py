@@ -288,3 +288,84 @@ def test_snapshot_restore_roundtrip_design(session: Session) -> None:
     assert [item.id for item in mappings] == [mapping_id]
     assert [item.id for item in units] == [unit_id]
     assert elements[0].name == "主控模块"
+
+def test_parse_failure_restores_previous_data(
+    client: TestClient,
+    tmp_path,
+    monkeypatch,
+    wait_until_settled,
+) -> None:
+    """解析失败时恢复解析前的数据，并标记为失败。"""
+    settings.DATA_DIR = tmp_path
+    analysis_id = client.post("/api/v1/analyses/sample").json()["id"]
+
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "parsed"
+    before = client.get(f"/api/v1/analyses/{analysis_id}/units").json()
+    assert before
+
+    def boom(_session, _analysis):
+        raise RuntimeError("模拟解析失败")
+
+    monkeypatch.setattr(pipeline, "_load_blocks", boom)
+
+    with pytest.raises(RuntimeError):
+        client.post(f"/api/v1/analyses/{analysis_id}/parse")
+
+    after = client.get(f"/api/v1/analyses/{analysis_id}/units").json()
+    assert [item["id"] for item in after] == [item["id"] for item in before]
+
+    status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+    assert status["status"] == "failed"
+    assert "模拟解析失败" in status["error"]
+    assert status["stats"]["parsing"] is False
+
+
+def test_run_failure_restores_previous_results(
+    client: TestClient,
+    tmp_path,
+    monkeypatch,
+    wait_until_settled,
+) -> None:
+    """一致性分析失败时恢复上一次的问题与映射。"""
+    settings.DATA_DIR = tmp_path
+    analysis_id = client.post("/api/v1/analyses/sample").json()["id"]
+
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "parsed"
+    assert client.post(f"/api/v1/analyses/{analysis_id}/run").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "done"
+
+    before = client.get(f"/api/v1/analyses/{analysis_id}/findings").json()
+    assert before
+
+    def boom(_session, _analysis):
+        raise RuntimeError("模拟一致性分析失败")
+
+    monkeypatch.setattr(pipeline, "_load_blocks", boom)
+
+    with pytest.raises(RuntimeError):
+        client.post(f"/api/v1/analyses/{analysis_id}/run")
+
+    after = client.get(f"/api/v1/analyses/{analysis_id}/findings").json()
+    assert [item["id"] for item in after] == [item["id"] for item in before]
+
+    status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+    assert status["status"] == "failed"
+    assert "模拟一致性分析失败" in status["error"]
+
+def test_parse_reports_missing_source_document(
+    client: TestClient, tmp_path
+) -> None:
+    """源文档丢失时给出中文明确提示，而不是 python-docx 的英文报错。"""
+    settings.DATA_DIR = tmp_path
+    analysis_id = client.post("/api/v1/analyses/sample").json()["id"]
+    for path in (settings.DATA_DIR / "uploads" / analysis_id).glob("*.docx"):
+        path.unlink()
+
+    with pytest.raises(ValueError):
+        client.post(f"/api/v1/analyses/{analysis_id}/parse")
+
+    status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+    assert status["status"] == "failed"
+    assert "源文档已丢失" in status["error"]

@@ -36,18 +36,26 @@ export function ProjectDocumentPanel({ projectId }: ProjectDocumentPanelProps) {
   const [requirementsFile, setRequirementsFile] = useState<File | null>(null)
   const [designFile, setDesignFile] = useState<File | null>(null)
 
+  // 选中文件就直接上传：再多一次“上传”按钮，很容易让人以为没反应
   const upload = (role: "requirements" | "design", file: File | null) => {
     if (!file) return
+    const clear = () => {
+      if (role === "requirements") setRequirementsFile(null)
+      else setDesignFile(null)
+    }
+    if (role === "requirements") setRequirementsFile(file)
+    else setDesignFile(file)
     uploadMutation.mutate(
       { projectId, file, role },
       {
         onSuccess: () => {
           showSuccessToast("文档已上传")
-          if (role === "requirements") setRequirementsFile(null)
-          else setDesignFile(null)
+          clear()
         },
-        onError: (error) =>
-          showErrorToast(error instanceof Error ? error.message : "上传失败"),
+        onError: (error) => {
+          clear()
+          showErrorToast(error instanceof Error ? error.message : "上传失败")
+        },
       },
     )
   }
@@ -69,7 +77,7 @@ export function ProjectDocumentPanel({ projectId }: ProjectDocumentPanelProps) {
       <CardHeader>
         <CardTitle className="text-base">项目文档</CardTitle>
         <p className="text-xs text-muted-foreground">
-          上传一次，项目下多次解析都能复用。
+          选择文件后自动上传，上传一次，项目下多次解析都能复用。
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -78,40 +86,29 @@ export function ProjectDocumentPanel({ projectId }: ProjectDocumentPanelProps) {
             label="需求文档"
             hint="需求规格说明 .docx"
             file={requirementsFile}
-            onFile={setRequirementsFile}
+            onFile={(file) => upload("requirements", file)}
             disabled={uploadMutation.isPending}
           />
           <DropZone
             label="设计文档"
             hint="设计说明 .docx"
             file={designFile}
-            onFile={setDesignFile}
+            onFile={(file) => upload("design", file)}
             disabled={uploadMutation.isPending}
           />
         </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            onClick={() => upload("requirements", requirementsFile)}
-            disabled={!requirementsFile || uploadMutation.isPending}
-          >
-            上传需求文档
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => upload("design", designFile)}
-            disabled={!designFile || uploadMutation.isPending}
-          >
-            上传设计文档
-          </Button>
-        </div>
+
+        {uploadMutation.isPending && (
+          <p className="text-sm text-muted-foreground">正在上传文档...</p>
+        )}
 
         {isLoading && (
           <p className="text-sm text-muted-foreground">加载文档列表...</p>
         )}
         {!isLoading && documents.length === 0 && (
-          <p className="text-sm text-muted-foreground">还没有上传文档。</p>
+          <p className="text-sm text-muted-foreground">
+            还没有上传文档，上面选一个文件就会自动传上来。
+          </p>
         )}
         <ul className="space-y-2">
           {documents.map((document) => (
