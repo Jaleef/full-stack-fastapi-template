@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router"
 import { ArrowLeft, Layers, Play, Settings } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { ProjectDocumentPanel } from "@/components/Projects/ProjectDocumentPanel"
 import { ProjectParseDialog } from "@/components/Projects/ProjectParseDialog"
@@ -8,6 +8,7 @@ import { ProjectSettingsDialog } from "@/components/Projects/ProjectSettingsDial
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useCurrentProject } from "@/hooks/useCurrentProject"
 import useCustomToast from "@/hooks/useCustomToast"
 import {
   useProject,
@@ -28,14 +29,37 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export function ProjectDetail({ projectId }: ProjectDetailProps) {
-  const { data: project } = useProject(projectId)
+  const { data: project, isError } = useProject(projectId)
   const { data: documents = [] } = useProjectDocuments(projectId)
   const { data: analyses = [], isLoading: analysesLoading } =
     useProjectAnalyses(projectId)
   const navigate = useNavigate()
   const { showSuccessToast } = useCustomToast()
+  const { setProjectId } = useCurrentProject()
   const [parseOpen, setParseOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+
+  // 打开某个项目时把它记为"当前项目"，侧边栏的工作台入口据此回到这里。
+  // 项目加载失败时不记，免得记住一个打不开的项目。
+  useEffect(() => {
+    if (project) setProjectId(projectId)
+  }, [project, projectId, setProjectId])
+
+  if (isError) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-destructive">项目不存在或已被删除。</p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate({ to: "/projects" })}
+        >
+          <ArrowLeft className="size-4" />
+          返回项目管理
+        </Button>
+      </div>
+    )
+  }
 
   if (!project) {
     return <p className="text-sm text-muted-foreground">加载项目工作台...</p>
@@ -143,7 +167,11 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
         open={settingsOpen}
         project={project}
         onOpenChange={setSettingsOpen}
-        onDeleted={() => navigate({ to: "/projects" })}
+        onDeleted={() => {
+          // 项目没了，"当前项目"也不能再指向它。
+          setProjectId(null)
+          navigate({ to: "/projects" })
+        }}
       />
     </div>
   )

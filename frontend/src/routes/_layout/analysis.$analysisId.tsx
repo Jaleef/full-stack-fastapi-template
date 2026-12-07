@@ -7,6 +7,7 @@ import {
   useAnalysisPolling,
   useAnalysisResultRefresh,
 } from "@/hooks/useAnalysis"
+import { useCurrentProject } from "@/hooks/useCurrentProject"
 
 export const Route = createFileRoute("/_layout/analysis/$analysisId")({
   component: AnalysisLayout,
@@ -48,6 +49,8 @@ const STATUS_CLASSES: Record<string, string> = {
 
 function AnalysisLayout() {
   const { analysisId } = Route.useParams()
+  // 记住当前项目，"返回工作台"就能回到项目工作台而不是全局页。
+  const { projectId: currentProjectId } = useCurrentProject()
   const { data: analysis, isLoading, isError } = useAnalysisPolling(analysisId)
   // 运行结束后刷新数据，避免各子页面停留在上一次运行的结果上。
   useAnalysisResultRefresh(analysisId, analysis?.status)
@@ -71,13 +74,24 @@ function AnalysisLayout() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-3.5" />
-            返回工作台
-          </Link>
+          {currentProjectId ? (
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: currentProjectId }}
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" />
+              返回项目工作台
+            </Link>
+          ) : (
+            <Link
+              to="/projects"
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" />
+              返回项目管理
+            </Link>
+          )}
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">
             {analysis.title}
           </h1>

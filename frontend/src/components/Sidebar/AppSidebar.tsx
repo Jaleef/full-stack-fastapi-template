@@ -16,6 +16,8 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar"
+import { useCurrentProject } from "@/hooks/useCurrentProject"
+import { useProjects } from "@/hooks/useProjects"
 import { type Item, Main } from "./Main"
 
 function useAnalysisId(): string | null {
@@ -28,9 +30,24 @@ function useAnalysisId(): string | null {
 
 export function AppSidebar() {
   const analysisId = useAnalysisId()
+  const { projectId } = useCurrentProject()
+  const { data: projects = [] } = useProjects()
+  const projectName = projects.find((project) => project.id === projectId)?.name
+
   const items: Item[] = [
     { icon: FolderKanban, title: "项目管理", path: "/projects" },
-    { icon: LayoutDashboard, title: "工作台", path: "/" },
+    // 工作台就是当前项目的工作台：没有选中过项目时，这个入口没有意义，
+    // 干脆不显示，免得点进去又落到没有项目上下文的地方。
+    ...(projectId
+      ? [
+          {
+            icon: LayoutDashboard,
+            title: "工作台",
+            path: `/projects/${projectId}`,
+            tooltip: projectName ? `工作台 · ${projectName}` : "工作台",
+          },
+        ]
+      : []),
     ...(analysisId
       ? [
           {

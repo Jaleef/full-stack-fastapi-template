@@ -14,6 +14,8 @@ export type Item = {
   icon: LucideIcon
   title: string
   path: string
+  /** 折叠成图标时显示的提示，默认用 title。 */
+  tooltip?: string
 }
 
 interface MainProps {
@@ -41,7 +43,7 @@ export function Main({ items }: MainProps) {
             return (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
-                  tooltip={item.title}
+                  tooltip={item.tooltip ?? item.title}
                   isActive={isActive}
                   asChild
                 >

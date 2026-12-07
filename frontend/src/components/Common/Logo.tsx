@@ -43,5 +43,6 @@ export function Logo({
     return content
   }
 
-  return <Link to="/">{content}</Link>
+  // 应用的入口是项目管理：发起解析都在项目工作台里。
+  return <Link to="/projects">{content}</Link>
 }
