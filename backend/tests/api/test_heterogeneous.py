@@ -158,8 +158,12 @@ def _run_workflow(
         },
     )
     assert configured.status_code == 200
-    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
-    assert parsed.status_code == 200
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    for _ in range(240):
+        parsed_status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+        if parsed_status["status"] != "running":
+            break
+        time.sleep(0.5)
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200
 

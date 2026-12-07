@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Plus, RefreshCw, Search, Square } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { AtomicRequirement, RequirementUnit } from "@/client/types.gen"
 import { UnitDeleteDialog } from "@/components/Requirements/UnitDeleteDialog"
@@ -56,6 +56,30 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
     }, 1500)
     return () => window.clearInterval(timer)
   }, [parsing, analysisId, queryClient])
+
+  // 解析结束（完成 / 被停止 / 失败）时提示；接口已后台化，不能再靠 mutate 的 onSuccess
+  const wasParsing = useRef(false)
+  useEffect(() => {
+    if (parsing) {
+      wasParsing.current = true
+      return
+    }
+    if (!wasParsing.current) return
+    wasParsing.current = false
+    if (analysis?.status === "cancelled") {
+      showSuccessToast("解析已停止，已恢复上一次的结果")
+    } else if (analysis?.status === "failed") {
+      showErrorToast(analysis.error || "解析失败")
+    } else if (analysis?.status === "parsed") {
+      showSuccessToast("结构解析完成")
+    }
+  }, [
+    parsing,
+    analysis?.status,
+    analysis?.error,
+    showSuccessToast,
+    showErrorToast,
+  ])
 
   const [query, setQuery] = useState("")
   const [domain, setDomain] = useState("all")
@@ -121,13 +145,8 @@ export function RequirementsPage({ analysisId }: RequirementsPageProps) {
       return
     }
     parseMutation.mutate(analysisId, {
-      onSuccess: (parsed) => {
-        if (parsed.status === "cancelled") {
-          showSuccessToast("解析已停止")
-          return
-        }
-        showSuccessToast("结构解析完成")
-      },
+      // 解析已改为后台执行：这里只代表"已开始"，结束提示由 parsing 状态变化触发
+      onSuccess: () => showSuccessToast("解析已开始"),
       onError: (error) =>
         showErrorToast(error instanceof Error ? error.message : "解析失败"),
     })

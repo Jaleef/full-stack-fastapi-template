@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -12,8 +14,12 @@ def _parsed_sample(client: TestClient, tmp_path) -> tuple[str, list[dict]]:
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]
-    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
-    assert parsed.status_code == 200
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    for _ in range(240):
+        status = client.get(f"/api/v1/analyses/{analysis_id}").json()
+        if status["status"] != "running":
+            break
+        time.sleep(0.5)
     units = client.get(
         f"/api/v1/analyses/{analysis_id}/units?limit=200"
     ).json()

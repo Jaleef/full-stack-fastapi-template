@@ -9,7 +9,11 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 
 
-def test_full_analysis_workflow(client: TestClient, tmp_path) -> None:
+def test_full_analysis_workflow(
+    client: TestClient,
+    tmp_path,
+    wait_until_settled,
+) -> None:
     """主链路应能完成并导出复核后的问题。"""
     settings.DATA_DIR = tmp_path
 
@@ -17,8 +21,8 @@ def test_full_analysis_workflow(client: TestClient, tmp_path) -> None:
     assert created.status_code == 200
     analysis_id = created.json()["id"]
 
-    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
-    assert parsed.status_code == 200
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "parsed"
 
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200

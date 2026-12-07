@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete
+from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -300,6 +301,109 @@ def _restore_consistency_results(
         rows = snapshot.get(model.__name__, [])
         if rows:
             session.add_all([model(**row) for row in rows])
+    session.commit()
+
+
+_PARSE_RESTORE_ORDER = (
+    RequirementUnit,
+    AtomicRequirement,
+    AtomSource,
+    DesignElement,
+    AtomMapping,
+    Finding,
+    ParseDecision,
+)
+
+
+def _snapshot_parse_scope(
+    session: Session,
+    analysis_id: uuid.UUID,
+    scope: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """按解析范围把即将被清理的行读成字典快照。"""
+    snapshot: dict[str, list[dict[str, Any]]] = {}
+
+    def take(model, statement) -> None:
+        snapshot[model.__name__] = [
+            row.model_dump() for row in session.exec(statement).all()
+        ]
+
+    if scope in {"all", "requirements"}:
+        take(
+            RequirementUnit,
+            select(RequirementUnit).where(
+                RequirementUnit.analysis_id == analysis_id
+            ),
+        )
+        take(
+            AtomicRequirement,
+            select(AtomicRequirement).where(
+                AtomicRequirement.analysis_id == analysis_id
+            ),
+        )
+        unit_ids = select(RequirementUnit.id).where(
+            RequirementUnit.analysis_id == analysis_id
+        )
+        take(AtomSource, select(AtomSource).where(AtomSource.unit_id.in_(unit_ids)))
+    if scope in {"all", "design"}:
+        take(
+            DesignElement,
+            select(DesignElement).where(
+                DesignElement.analysis_id == analysis_id
+            ),
+        )
+
+    take(Finding, select(Finding).where(Finding.analysis_id == analysis_id))
+    take(AtomMapping, select(AtomMapping).where(AtomMapping.analysis_id == analysis_id))
+
+    decision_statement = select(ParseDecision).where(
+        ParseDecision.analysis_id == analysis_id
+    )
+    if scope == "requirements":
+        decision_statement = decision_statement.where(
+            ParseDecision.role == "requirements"
+        )
+    elif scope == "design":
+        decision_statement = decision_statement.where(
+            ParseDecision.role == "design"
+        )
+    take(ParseDecision, decision_statement)
+    return snapshot
+
+
+def _restore_parse_scope(
+    session: Session,
+    analysis_id: uuid.UUID,
+    scope: str,
+    snapshot: dict[str, list[dict[str, Any]]],
+) -> None:
+    """取消解析后把快照按外键顺序写回。"""
+    if scope == "requirements":
+        _clear_requirement_results(session, analysis_id)
+    elif scope == "design":
+        _clear_design_results(session, analysis_id)
+    else:
+        _clear_results(session, analysis_id)
+
+    # 逐表落库：同一次 flush 不保证按外键顺序插入，AtomSource 可能先于原子写入。
+    # 清理后旧实例仍留在 identity map 里，同主键的新实例会被丢弃，
+    # 因此先按主键把快照涉及的那几行摘出去，不动调用方手里的其他对象。
+    for model in _PARSE_RESTORE_ORDER:
+        rows = snapshot.get(model.__name__, [])
+        if not rows:
+            continue
+        ids = {row["id"] for row in rows}
+        for stale in list(session.identity_map.values()):
+            state = sa_inspect(stale, raiseerr=False)
+            if (
+                state is not None
+                and state.mapper.class_ is model
+                and state.identity
+                and state.identity[0] in ids
+            ):
+                session.expunge(stale)
+        session.add_all([model(**row) for row in rows])
+        session.flush()
     session.commit()
 
 
@@ -1111,6 +1215,8 @@ def parse_structure(
         raise ValueError("分析不存在")
 
     previous_stats = dict(analysis.stats or {})
+    # 快照在清理前才生成；None 表示还没动过数据，被取消时不需要恢复
+    previous_results: dict[str, list[dict[str, Any]]] | None = None
     analysis.status = "running"
     analysis.progress = 0
     analysis.stage = "parsing"
@@ -1130,6 +1236,8 @@ def parse_structure(
     try:
         _check_cancelled(session, analysis_id, run_id)
         _update(session, analysis, 5, "clear")
+        # 清理前先做快照：中途被取消时写回，页面继续展示原来的数据
+        previous_results = _snapshot_parse_scope(session, analysis_id, scope)
         if scope == "requirements":
             _clear_requirement_results(session, analysis_id)
         elif scope == "design":
@@ -1259,17 +1367,25 @@ def parse_structure(
         session.rollback()
         analysis = session.get(Analysis, analysis_id)
         if analysis is not None:
-            stats = dict(analysis.stats or {})
-            if stats.get("parse_run_id") not in (None, run_id):
+            current = dict(analysis.stats or {})
+            if current.get("parse_run_id") not in (None, run_id):
                 return analysis
-            stats["cancelled"] = True
-            stats["cancel_requested"] = False
-            stats["structure_parsed"] = False
-            stats["parsing"] = False
-            analysis.stats = stats
+            if previous_results is not None:
+                _restore_parse_scope(session, analysis_id, scope, previous_results)
+                analysis = session.get(Analysis, analysis_id)
+            analysis.stats = {
+                **previous_stats,
+                "parsing": False,
+                "cancelled": True,
+                "cancel_requested": False,
+            }
             analysis.status = "cancelled"
             analysis.stage = "cancelled"
-            analysis.error = "用户已停止解析"
+            analysis.error = (
+                "已停止解析，已恢复上一次解析结果"
+                if previous_results is not None
+                else "已停止解析"
+            )
             analysis.finished_at = datetime.now(UTC)
             session.add(analysis)
             session.commit()
@@ -1520,3 +1636,13 @@ def rerun_pipeline_task(analysis_id: uuid.UUID, bind=None) -> None:
     with Session(bind or engine) as session:
         parse_structure(session, analysis_id)
         run_pipeline(session, analysis_id)
+
+
+def parse_structure_task(
+    analysis_id: uuid.UUID,
+    scope: str = "all",
+    bind=None,
+) -> None:
+    """BackgroundTasks 入口：使用独立数据库会话执行结构解析。"""
+    with Session(bind or engine) as session:
+        parse_structure(session, analysis_id, scope)

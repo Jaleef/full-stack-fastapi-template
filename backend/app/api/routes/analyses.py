@@ -37,7 +37,7 @@ from app.models import (
 from app.services.docx_reader import iter_blocks
 from app.services.exporters import render_csv, render_markdown, safe_filename
 from app.services.pipeline import (
-    parse_structure,
+    parse_structure_task,
     rerun_pipeline_task,
     run_pipeline_task,
     validate_run_ready,
@@ -407,56 +407,70 @@ def update_analysis_config(
     return analysis
 
 
-@router.post("/{analysis_id}/parse", response_model=Analysis)
-def parse_analysis(
+def _start_parse(
     session: SessionDep,
     analysis_id: uuid.UUID,
+    scope: str,
+    background_tasks: BackgroundTasks,
 ) -> Analysis:
-    """只解析文档结构，生成需求单元与设计要素。"""
+    """置为解析中并交给后台任务，立即返回。"""
     analysis = session.get(Analysis, analysis_id)
     if analysis is None:
         raise HTTPException(status_code=404, detail="分析不存在")
     if analysis.status == "running":
         raise HTTPException(status_code=409, detail="分析正在运行")
 
-    try:
-        return parse_structure(session, analysis_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    stats = dict(analysis.stats or {})
+    stats["parsing"] = True
+    stats["cancel_requested"] = False
+    stats["cancelled"] = False
+    analysis.stats = stats
+    analysis.status = "running"
+    analysis.progress = 0
+    analysis.stage = "queued"
+    analysis.error = None
+    analysis.finished_at = None
+    session.add(analysis)
+    session.commit()
+    session.refresh(analysis)
+
+    background_tasks.add_task(
+        parse_structure_task,
+        analysis.id,
+        scope,
+        session.get_bind(),
+    )
+    return analysis
+
+
+@router.post("/{analysis_id}/parse", response_model=Analysis)
+def parse_analysis(
+    session: SessionDep,
+    analysis_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+) -> Analysis:
+    """在后台解析文档结构，生成需求单元与设计要素。"""
+    return _start_parse(session, analysis_id, "all", background_tasks)
 
 
 @router.post("/{analysis_id}/parse/requirements", response_model=Analysis)
 def parse_requirements(
     session: SessionDep,
     analysis_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
 ) -> Analysis:
-    """只重新解析需求单元与原子，保留设计要素。"""
-    analysis = session.get(Analysis, analysis_id)
-    if analysis is None:
-        raise HTTPException(status_code=404, detail="分析不存在")
-    if analysis.status == "running":
-        raise HTTPException(status_code=409, detail="分析正在运行")
-    try:
-        return parse_structure(session, analysis_id, scope="requirements")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    """在后台只重新解析需求单元与原子，保留设计要素。"""
+    return _start_parse(session, analysis_id, "requirements", background_tasks)
 
 
 @router.post("/{analysis_id}/parse/design", response_model=Analysis)
 def parse_design(
     session: SessionDep,
     analysis_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
 ) -> Analysis:
-    """只重新解析设计要素，保留需求单元与原子。"""
-    analysis = session.get(Analysis, analysis_id)
-    if analysis is None:
-        raise HTTPException(status_code=404, detail="分析不存在")
-    if analysis.status == "running":
-        raise HTTPException(status_code=409, detail="分析正在运行")
-    try:
-        return parse_structure(session, analysis_id, scope="design")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    """在后台只重新解析设计要素，保留需求单元与原子。"""
+    return _start_parse(session, analysis_id, "design", background_tasks)
 
 
 @router.post("/{analysis_id}/cancel", response_model=Analysis)

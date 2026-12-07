@@ -54,6 +54,7 @@ def test_parse_creates_units_and_elements_without_findings(
     client: TestClient,
     tmp_path,
     no_llm,
+    wait_until_settled,
 ) -> None:
     """结构解析应生成单元/要素/判定，但不生成问题。"""
     _ = no_llm
@@ -63,7 +64,8 @@ def test_parse_creates_units_and_elements_without_findings(
     response = client.post(f"/api/v1/analyses/{created['id']}/parse")
 
     assert response.status_code == 200
-    analysis = response.json()
+    assert response.json()["status"] == "running"
+    analysis = wait_until_settled(created["id"])
     assert analysis["status"] == "parsed"
     assert analysis["progress"] == 100
     assert analysis["stats"]["structure_parsed"] is True

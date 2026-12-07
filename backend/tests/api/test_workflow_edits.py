@@ -13,6 +13,7 @@ def test_run_preserves_manual_unit_and_element_edits(
     client: TestClient,
     tmp_path,
     no_llm,
+    wait_until_settled,
 ) -> None:
     """一致性运行不得清空解析后手动编辑的单元和要素。"""
     _ = no_llm
@@ -20,8 +21,8 @@ def test_run_preserves_manual_unit_and_element_edits(
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]
 
-    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
-    assert parsed.status_code == 200
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "parsed"
     units = client.get(
         f"/api/v1/analyses/{analysis_id}/units?limit=200"
     ).json()

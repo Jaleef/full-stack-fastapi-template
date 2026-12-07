@@ -93,14 +93,18 @@ def test_run_requires_parsed_structure(client: TestClient, tmp_path) -> None:
     assert current["status"] == "parsed"
 
 
-def test_run_pipeline_reaches_done(client: TestClient, tmp_path) -> None:
+def test_run_pipeline_reaches_done(
+    client: TestClient,
+    tmp_path,
+    wait_until_settled,
+) -> None:
     """运行接口应在后台推进到 done。"""
     settings.DATA_DIR = tmp_path
     created = client.post("/api/v1/analyses/sample").json()
     analysis_id = created["id"]
 
-    parsed = client.post(f"/api/v1/analyses/{analysis_id}/parse")
-    assert parsed.status_code == 200
+    assert client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
+    assert wait_until_settled(analysis_id)["status"] == "parsed"
 
     started = client.post(f"/api/v1/analyses/{analysis_id}/run")
     assert started.status_code == 200

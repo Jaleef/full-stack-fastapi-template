@@ -197,6 +197,91 @@ function resetResults(
   }
 }
 
+type ParseScope = "all" | "requirements" | "design"
+
+/** 各解析范围会重建的结构数据：点击后要清空，等解析写入新数据。 */
+const SCOPE_STRUCTURE_KEYS: Record<ParseScope, readonly string[]> = {
+  all: STRUCTURE_KEYS,
+  requirements: ["units", "atoms", "atom-sources"],
+  design: ["elements"],
+}
+
+interface ParseContext {
+  previousAnalysis: Analysis | undefined
+  previousLists: Array<[readonly unknown[], unknown]>
+}
+
+/** 解析接口失败（409 等）时抛错，触发回滚而不是停在"解析中"。 */
+function requireAnalysis(response: {
+  data?: unknown
+  error?: unknown
+}): Analysis {
+  const data = response.data as Analysis | undefined
+  if (data) return data
+  const detail = (response.error as { detail?: unknown } | undefined)?.detail
+  throw new Error(typeof detail === "string" ? detail : "解析启动失败")
+}
+
+/**
+ * 点击解析后立刻生效：进度条回到 0、列表清空重填。
+ * 不等接口返回，避免请求在途时页面看起来毫无反应。
+ */
+async function beginParse(
+  queryClient: ReturnType<typeof useQueryClient>,
+  analysisId: string,
+  scope: ParseScope,
+): Promise<ParseContext> {
+  await queryClient.cancelQueries({ queryKey: ["analysis", analysisId] })
+  const previousAnalysis = queryClient.getQueryData<Analysis>([
+    "analysis",
+    analysisId,
+  ])
+  const keys = [...SCOPE_STRUCTURE_KEYS[scope], ...RESULT_KEYS]
+  const previousLists = keys.flatMap((key) =>
+    queryClient.getQueriesData({ queryKey: [key, analysisId] }),
+  )
+
+  queryClient.setQueryData<Analysis | undefined>(
+    ["analysis", analysisId],
+    (old) =>
+      old
+        ? {
+            ...old,
+            status: "running",
+            progress: 0,
+            stage: "queued",
+            error: null,
+            finished_at: null,
+            stats: {
+              ...(old.stats ?? {}),
+              parsing: true,
+              cancelled: false,
+              cancel_requested: false,
+            },
+          }
+        : old,
+  )
+  for (const key of keys) {
+    queryClient.setQueriesData({ queryKey: [key, analysisId] }, [])
+  }
+  return { previousAnalysis, previousLists }
+}
+
+/** 解析没能启动时把页面恢复到点击前。 */
+function rollbackParse(
+  queryClient: ReturnType<typeof useQueryClient>,
+  analysisId: string,
+  context: ParseContext | undefined,
+) {
+  if (!context) return
+  if (context.previousAnalysis) {
+    queryClient.setQueryData(["analysis", analysisId], context.previousAnalysis)
+  }
+  for (const [key, data] of context.previousLists) {
+    queryClient.setQueryData(key, data)
+  }
+}
+
 function invalidateAnalysisData(
   queryClient: ReturnType<typeof useQueryClient>,
   analysisId: string,
@@ -212,14 +297,20 @@ export function useParseAnalysis() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (analysisId: string) =>
-      (
+      requireAnalysis(
         await AnalysesService.parseAnalysis({
           path: { analysis_id: analysisId },
-        })
-      ).data as Analysis,
+        }),
+      ),
+    onMutate: (analysisId: string) =>
+      beginParse(queryClient, analysisId, "all"),
     onSuccess: (data) => {
-      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+      // 以后端返回的状态为准；列表由轮询和结束时的刷新填充，
+      // 这里不立刻失效，否则会把还没清理的旧数据重新拉回来
+      if (data?.id) queryClient.setQueryData(["analysis", data.id], data)
     },
+    onError: (_error, analysisId, context) =>
+      rollbackParse(queryClient, analysisId, context),
   })
 }
 
@@ -228,14 +319,18 @@ export function useParseRequirements() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (analysisId: string) =>
-      (
+      requireAnalysis(
         await client.post<Analysis>({
           url: `/api/v1/analyses/${analysisId}/parse/requirements`,
-        })
-      ).data as Analysis,
+        }),
+      ),
+    onMutate: (analysisId: string) =>
+      beginParse(queryClient, analysisId, "requirements"),
     onSuccess: (data) => {
-      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+      if (data?.id) queryClient.setQueryData(["analysis", data.id], data)
     },
+    onError: (_error, analysisId, context) =>
+      rollbackParse(queryClient, analysisId, context),
   })
 }
 
@@ -244,14 +339,18 @@ export function useParseDesign() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (analysisId: string) =>
-      (
+      requireAnalysis(
         await client.post<Analysis>({
           url: `/api/v1/analyses/${analysisId}/parse/design`,
-        })
-      ).data as Analysis,
+        }),
+      ),
+    onMutate: (analysisId: string) =>
+      beginParse(queryClient, analysisId, "design"),
     onSuccess: (data) => {
-      if (data?.id) invalidateAnalysisData(queryClient, data.id)
+      if (data?.id) queryClient.setQueryData(["analysis", data.id], data)
     },
+    onError: (_error, analysisId, context) =>
+      rollbackParse(queryClient, analysisId, context),
   })
 }
 

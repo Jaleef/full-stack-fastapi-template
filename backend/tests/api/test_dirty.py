@@ -76,7 +76,12 @@ def test_element_crud_marks_analysis_dirty(
     assert updated["status"] == "parsed"
 
 
-def test_parse_clears_dirty(client: TestClient, tmp_path, no_llm) -> None:
+def test_parse_clears_dirty(
+    client: TestClient,
+    tmp_path,
+    no_llm,
+    wait_until_settled,
+) -> None:
     """重新解析结构后 dirty 应清除。"""
     _ = no_llm
     settings.DATA_DIR = tmp_path
@@ -96,8 +101,9 @@ def test_parse_clears_dirty(client: TestClient, tmp_path, no_llm) -> None:
     dirty = client.get(f"/api/v1/analyses/{analysis_id}").json()
     assert dirty["stats"]["dirty"] is True
 
-    reparsed = client.post(
-        f"/api/v1/analyses/{analysis_id}/parse"
+    assert (
+        client.post(f"/api/v1/analyses/{analysis_id}/parse").status_code == 200
     )
-    assert reparsed.status_code == 200
-    assert reparsed.json()["stats"]["dirty"] is False
+    reparsed = wait_until_settled(analysis_id)
+    assert reparsed["status"] == "parsed"
+    assert reparsed["stats"]["dirty"] is False

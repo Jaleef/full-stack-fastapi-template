@@ -1,5 +1,5 @@
 import { Plus, RefreshCw, Search, Square } from "lucide-react"
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 
 import type { DesignElement } from "@/client/types.gen"
 import { ElementDeleteDialog } from "@/components/Design/ElementDeleteDialog"
@@ -45,6 +45,30 @@ export function DesignPage({ analysisId }: DesignPageProps) {
   const parseMutation = useParseDesign()
   const cancelMutation = useCancelAnalysis()
   const { showErrorToast, showSuccessToast } = useCustomToast()
+
+  // 解析结束（完成 / 被停止 / 失败）时提示；接口已后台化，不能再靠 mutate 的 onSuccess
+  const wasParsing = useRef(false)
+  useEffect(() => {
+    if (parsing) {
+      wasParsing.current = true
+      return
+    }
+    if (!wasParsing.current) return
+    wasParsing.current = false
+    if (analysis?.status === "cancelled") {
+      showSuccessToast("解析已停止，已恢复上一次的结果")
+    } else if (analysis?.status === "failed") {
+      showErrorToast(analysis.error || "解析失败")
+    } else if (analysis?.status === "parsed") {
+      showSuccessToast("结构解析完成")
+    }
+  }, [
+    parsing,
+    analysis?.status,
+    analysis?.error,
+    showSuccessToast,
+    showErrorToast,
+  ])
 
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState("all")
@@ -137,13 +161,8 @@ export function DesignPage({ analysisId }: DesignPageProps) {
       return
     }
     parseMutation.mutate(analysisId, {
-      onSuccess: (parsed) => {
-        if (parsed.status === "cancelled") {
-          showSuccessToast("解析已停止")
-          return
-        }
-        showSuccessToast("结构解析完成")
-      },
+      // 解析已改为后台执行：这里只代表"已开始"，结束提示由 parsing 状态变化触发
+      onSuccess: () => showSuccessToast("解析已开始"),
       onError: (error) =>
         showErrorToast(error instanceof Error ? error.message : "解析失败"),
     })
